@@ -59,9 +59,13 @@ async function main() {
   console.log(`[python] downloading ${URL}`)
   await download(URL, zip)
 
-  // Windows' bsdtar (tar.exe) unpacks zip archives; keep the extraction flat so
-  // python.exe ends up directly inside resources/python.
-  execFileSync('tar', ['-xf', zip, '-C', target], { stdio: 'inherit' })
+  // Windows' bsdtar (tar.exe) handles zip archives; on Unix use unzip. Keep
+  // python.exe directly inside resources/python on every build host.
+  if (process.platform === 'win32') {
+    execFileSync('tar', ['-xf', zip, '-C', target], { stdio: 'inherit' })
+  } else {
+    execFileSync('unzip', ['-q', zip, '-d', target], { stdio: 'inherit' })
+  }
   rmSync(zip, { force: true })
 
   // Some archives nest a folder — flatten it if so.

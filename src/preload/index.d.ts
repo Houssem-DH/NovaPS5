@@ -1,9 +1,2 @@
-import type { LibraryApi } from '@shared/types'
-
-declare global {
-  interface Window {
-    api: LibraryApi
-  }
-}
-
+// Legacy Electron preload types are retired. The Tauri bridge is declared in renderer/src/lib/desktop.ts.
 export {}

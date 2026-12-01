@@ -11,18 +11,31 @@ import { InstallDialog } from '@/components/InstallDialog'
 import { UpdateButton } from '@/components/UpdateButton'
 import { UpdateDialog } from '@/components/UpdateDialog'
 import { BootstrapScreen } from '@/components/BootstrapScreen'
+import { invoke } from '@tauri-apps/api/core'
+import { Minus, Square, X } from 'lucide-react'
 
 /** Frameless-window title bar: drags the window; the OS controls sit on top-right. */
 function TitleBar() {
   return (
-    <div className="drag-region flex h-10 shrink-0 items-center gap-2.5 border-b border-border/60 bg-card/40 px-4 backdrop-blur-sm">
+    <div
+      data-tauri-drag-region
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) void invoke('window_start_dragging')
+      }}
+      className="drag-region flex h-10 shrink-0 items-center gap-2.5 border-b border-border/60 bg-card/40 px-4 backdrop-blur-sm"
+    >
       <img src="icon.png" alt="" draggable={false} className="h-[18px] w-[18px] shrink-0 select-none rounded-[5px]" />
       <span className="text-xs font-semibold tracking-tight">
         Nova<span className="text-primary">PS5</span>
       </span>
       {/* Leaves room for the native window controls pinned to the top-right. */}
-      <div className="mr-[9.5rem] ml-auto">
+      <div className="ml-auto">
         <UpdateButton />
+      </div>
+      <div className="no-drag ml-1 flex h-full items-center gap-1">
+        <button aria-label="Minimize window" onClick={() => void invoke('window_minimize')} className="rounded-md p-1.5 text-muted-foreground transition hover:bg-white/10 hover:text-foreground"><Minus className="h-3.5 w-3.5" /></button>
+        <button aria-label="Maximize window" onClick={() => void invoke('window_toggle_maximize')} className="rounded-md p-1.5 text-muted-foreground transition hover:bg-white/10 hover:text-foreground"><Square className="h-3 w-3" /></button>
+        <button aria-label="Close window" onClick={() => void invoke('window_close')} className="rounded-md p-1.5 text-muted-foreground transition hover:bg-red-500/80 hover:text-white"><X className="h-3.5 w-3.5" /></button>
       </div>
     </div>
   )

@@ -1,5 +1,7 @@
 # NovaPS5
 
+> **Desktop migration in progress:** the React renderer now runs in a Tauri v2 shell. Rust handles library operations, dump/archive installation through AnyPS5, runtime bootstrap, per-game graphics and compatibility settings, session telemetry, and PS Store metadata plus a wishlist. Library scan/repair, the full self-hosted catalog and download workflow, display detection, post-install launch verdicts, and signed app updates still need migration. The new build is not yet a full feature-for-feature replacement; the existing Electron backend remains in `src/main` as a reference.
+
 <p align="center">
   <a href="https://github.com/Houssem-DH/NovaPS5/releases/latest">
     <img height="42" alt="Download NovaPS5 for Windows" src="https://img.shields.io/badge/Download_for_Windows-x64_installer-2F81F7?style=for-the-badge&logo=windows&logoColor=white">
@@ -99,70 +101,23 @@ Games are installed into the folder shown under **Settings ▸ Storage** (change
 
 ```bash
 npm install
-npm run dev          # development
-npm run dist         # Windows installer  -> release/NovaPS5-Setup-<version>.exe
-npm run dist:dir     # unpacked app       -> release/win-unpacked/NovaPS5.exe
+npm run tauri:dev    # React + Tauri development app
+npm run build        # renderer only
+npm run tauri:build  # Tauri installer for the host platform
+npm run dist         # Windows x64 NSIS installer (cross-build on Linux)
 ```
 
-`npm run dist` first downloads the embeddable Python runtime (`npm run setup:python`) so the installed
-app is self-contained, then packages `resources/tools` (relinker + libs) and the Python runtime next to
-the executable.
-
-> **Windows toolchain note:** electron-builder unpacks its `winCodeSign` tool cache with symbolic links,
-> which Windows only permits in Developer Mode or from an elevated shell. `npm run dist` prepares that
-> cache itself — the macOS-only payload that uses symlinks is excluded, since Windows never needs it —
-> so the build runs from a normal terminal and still stamps the NovaPS5 icon, product name and version
-> onto the exe and installer.
+The Windows installer includes the Python runtime. On first launch, NovaPS5 downloads the AnyPS5 runtime
+from its GitHub releases. `npm run dist` writes the NSIS installer to
+`src-tauri/target/x86_64-pc-windows-gnu/release/bundle/nsis/` when cross-built from Linux.
 
 Icon/branding assets: `public/icon.png` (app icon) and `public/logo.png` (wordmark). Regenerate the
 Windows icon after changing them with `powershell -ExecutionPolicy Bypass -File scripts/make-icon.ps1`.
 
 ## Releasing an update
 
-The app updates itself from this repository's **GitHub Releases** (see `build.publish` in
-`package.json`). To ship a version:
-
-1. **Bump the version** in `package.json` (`0.1.0` → `0.2.0`) and commit it.
-2. Run `npm run dist` — this builds `release/NovaPS5-Setup-<version>.exe` and prints the exact files to
-   attach.
-3. Draft a new release on [github.com/Houssem-DH/NovaPS5/releases](https://github.com/Houssem-DH/NovaPS5/releases)
-   with the tag `v<version>` (matching `package.json` exactly) and **attach three files** from `release/`:
-
-   | File | Why it is needed |
-   | --- | --- |
-   | `NovaPS5-Setup-<version>.exe` | the installer the app runs to update |
-   | `latest.yml` | what the updater reads first (version + file name + hash) |
-   | `NovaPS5-Setup-<version>.exe.blockmap` | lets the updater download only the changed parts |
-
-4. Write the **release notes in Markdown** — headings, lists, `**bold**`, `` `code` ``, quotes and links
-   are all rendered in the in-app What's new dialog. GitHub stores the body as Markdown and the updater
-   reads it back already rendered as HTML, so both are handled; a plain-text body is treated as Markdown.
-   Notes are kept with the code under `docs/releases/` (see `docs/releases/v0.1.0.md`) so the body can be
-   pasted straight into the release.
-
-   ```markdown
-   ## Highlights
-   - Preflight now warns before a bad dump is installed
-   - Installs use a stage-then-swap layout
-
-   ### Fixes
-   1. Games that crash at startup report their exit code
-   ```
-
-5. Publish the release. Existing installs pick it up on their next launch (or from the header control
-   / **Settings ▸ Application updates**), download it in the background, then **wait**. The update only
-   installs when the user clicks **Restart to update** — nothing restarts on its own, and quitting the
-   app leaves the downloaded update for the next explicit click.
-
-Notes:
-
-- A git **tag alone is not enough** — electron-updater looks for the published release and its
-  `latest.yml`. Nothing to attach means the check reports *Release is incomplete*.
-- To exercise the real check from a source build, set `NOVAPS5_DEV_UPDATES=1` before `npm run dev`
-  (it reads `dev-app-update.yml`). Without it, source builds report that checks are for installed builds.
-- Update state lives in `updates.json` under the app's user-data folder (`%APPDATA%\NovaPS5`).
-- `autoInstallOnAppQuit` is deliberately off, so a quit never installs a pending update behind the
-  user's back.
+The Tauri updater and its signed release artifacts are not configured yet. Releasing a Tauri build
+through the current GitHub updater flow is not supported until that migration is complete.
 
 ## How an install works
 
@@ -266,7 +221,8 @@ mode is saved with the game.
 | Project | Author | What it does here | License |
 | --- | --- | --- | --- |
 | [**AnyPS5**](https://github.com/boykopovar/AnyPS5) | [@boykopovar](https://github.com/boykopovar) | **The conversion engine.** SELF/fSELF unwrapping, ELF relinking, runtime libraries, and the update feed NovaPS5 pulls the runtime from. | GPL-2.0 |
-| [Electron](https://www.electronjs.org/) | OpenJS Foundation | Desktop shell | MIT |
+| [Tauri](https://tauri.app/) | Tauri contributors | Current desktop shell (migration in progress) | Apache-2.0 / MIT |
+| [Electron](https://www.electronjs.org/) | OpenJS Foundation | Legacy backend being ported | MIT |
 | [React](https://react.dev/), [Vite](https://vite.dev/), [Tailwind CSS](https://tailwindcss.com/), [Radix UI](https://www.radix-ui.com/), [lucide](https://lucide.dev/) | their authors | User interface | MIT / ISC |
 | [electron-updater](https://www.electron.build/auto-update) | electron-builder | In-app updates | MIT |
 | [CPython](https://www.python.org/) | Python Software Foundation | Runs AnyPS5's unwrap script inside the app | PSF-2.0 |
@@ -290,10 +246,11 @@ If you fork NovaPS5 or ship a build, keep the license, keep the credits above, a
 
 | Path | Purpose |
 | --- | --- |
-| `src/main` | Electron main process: window, menu, IPC, library, updater, settings |
-| `src/main/pipeline` | Conversion pipeline (`dump`, `compat`, `install`, `verify`, `relink`, `elf`) |
-| `src/main/store` | Games catalog (PS Store metadata), self-hosted catalog, persistence, download/install |
-| `src/preload` | `contextBridge` API exposed to the renderer |
+| `src-tauri` | Tauri app shell, Rust commands, permissions, and bundle configuration |
+| `src/main` | Legacy Electron implementation retained as a porting reference |
+| `src/main/pipeline` | Legacy conversion pipeline (`dump`, `compat`, `install`, `verify`, `relink`, `elf`) |
+| `src/main/store` | Legacy games catalog, persistence, and download/install implementation |
+| `src/preload` | Legacy Electron `contextBridge` types and API |
 | `src/renderer` | React UI (library, games catalog, detail, settings, install dialog, bootstrap) |
 | `src/shared` | Types shared across processes |
 | `scripts` | Runtime/python setup, icon generation, dist wrapper, AnyPS5's `unwrap_self.py` |

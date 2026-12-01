@@ -9,6 +9,8 @@
 
 
 /node_modules
+/dist
+/src-tauri/target
 /public/build
 /public/hot
 /public/storage
