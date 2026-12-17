@@ -1,4 +1,4 @@
-// Shared between the Electron main process, preload bridge, and renderer.
+// The contract between the React UI and the Rust backend.
 
 export type GameStatus = 'ready' | 'error'
 
@@ -8,12 +8,27 @@ export type PresentMode = 'fifo' | 'fifo_latest_ready' | 'mailbox' | 'immediate'
 /** Corner used by the AnyPS5 performance overlay (ANYPS5_OVERLAY_POS). */
 export type OverlayPosition = 'tl' | 'tr' | 'bl' | 'br'
 
+/** AnyPS5 ships AMD FSR 1.0 (ANYPS5_UPSCALE). It has no DLSS. */
+export type Upscaler = 'off' | 'fsr'
+
+/** How the game window opens (ANYPS5_FULLSCREEN, ANYPS5_WINDOW_MODE). */
+export type WindowMode = 'windowed' | 'borderless' | 'fullscreen'
+
 /**
  * Per-game AnyPS5 runtime settings applied when NovaPS5 starts the game.
- * These are the real controls the runtime exposes; the game itself still
- * chooses its render resolution and any FSR/DLSS mode.
+ * Only controls the runtime really has; launch.rs turns them into its
+ * environment variables and checks every value again.
  */
 export interface GameGraphics {
+  upscaler: Upscaler
+  /** FSR sharpening, 0 (sharpest) to 2 (softest). */
+  fsrSharpness: number
+  windowMode: WindowMode
+  /** Frames per second, 0 for no limit. */
+  fpsLimit: number
+  /** PS5 system language number (ANYPS5_LANGUAGE), null for the runtime's default. */
+  language: number | null
+  muteInBackground: boolean
   presentMode: PresentMode
   /** Part of a Vulkan device name, or null to let AnyPS5 choose. */
   gpu: string | null
@@ -30,6 +45,12 @@ export interface GameGraphics {
 }
 
 export const DEFAULT_GAME_GRAPHICS: GameGraphics = {
+  upscaler: 'off',
+  fsrSharpness: 0.2,
+  windowMode: 'windowed',
+  fpsLimit: 0,
+  language: null,
+  muteInBackground: false,
   presentMode: 'fifo',
   gpu: null,
   overlay: false,
@@ -62,7 +83,19 @@ export function normalizeGameGraphics(value?: Partial<GameGraphics> | null): Gam
       ? value.overlayPosition
       : DEFAULT_GAME_GRAPHICS.overlayPosition
 
+  const inRange = (number: unknown, min: number, max: number): number | null =>
+    typeof number === 'number' && number >= min && number <= max ? number : null
+
   return {
+    upscaler: value?.upscaler === 'fsr' ? 'fsr' : 'off',
+    fsrSharpness: inRange(value?.fsrSharpness, 0, 2) ?? DEFAULT_GAME_GRAPHICS.fsrSharpness,
+    windowMode:
+      value?.windowMode === 'borderless' || value?.windowMode === 'fullscreen'
+        ? value.windowMode
+        : 'windowed',
+    fpsLimit: inRange(value?.fpsLimit, 0, 1000) ?? 0,
+    language: inRange(value?.language, 0, 30),
+    muteInBackground: value?.muteInBackground === true,
     presentMode,
     gpu: typeof value?.gpu === 'string' && value.gpu.trim() ? value.gpu.trim() : null,
     overlay: value?.overlay === true,
@@ -77,7 +110,7 @@ export function normalizeGameGraphics(value?: Partial<GameGraphics> | null): Gam
 /**
  * How NovaPS5 feeds the game's `app0/sce_sys/trophy2/*.ucp` to AnyPS5.
  *
- * `package` uses the title's own trophy data. AnyPS5 0.1.3 throws from
+ * `package` uses the title's own trophy data. AnyPS5 throws from
  * `sceNpTrophy2GetTrophyInfo` when a title probes a trophy id the package does
  * not define, which aborts the guest process; a missing package makes the same
  * runtime answer with placeholders and return success instead.
@@ -112,10 +145,19 @@ export interface Game {
   sizeBytes: number
   /** Relative (to installPath) cover image, e.g. "cover.png". */
   cover: string | null
+  /** Relative (to installPath) wide art, when the dump has any. */
+  hero?: string | null
   status: GameStatus
   error?: string
   installedAt: number
   lastPlayedAt?: number
+  playTimeSeconds?: number
+  /** True while a copy started by NovaPS5 is running. */
+  running?: boolean
+  /** True when the user chose the name; a reinstall then keeps it. */
+  customName?: boolean
+  /** AnyPS5 version the game was converted with. */
+  runtimeVersion?: string | null
   /** Post-install launch test outcome ('works' | 'failed'), untested when absent. */
   launchState?: 'works' | 'failed'
   /** Human-readable detail from the launch test (exit code, fault info). */
@@ -124,10 +166,6 @@ export interface Game {
   graphics?: GameGraphics
   /** Per-game workarounds for runtime behaviour that aborts a title. */
   compatibility?: GameCompatibility
-}
-
-export interface LibraryData {
-  games: Game[]
 }
 
 export interface ClearShaderCacheResult {
@@ -164,11 +202,6 @@ export interface InstallProgress {
   /** Post-install launch test outcome (set on the done report). */
   launchState?: 'works' | 'failed'
   launchDetail?: string
-  /**
-   * True when conversion could not produce an executable at all. The game is
-   * still registered (kept for retry) but has nothing to launch.
-   */
-  conversionFailed?: boolean
 }
 
 export interface ImportRequest {
@@ -176,6 +209,8 @@ export interface ImportRequest {
   sourcePath: string
   /** Optional override for the display name. */
   name?: string
+  /** Installed game this replaces, for dumps without a title ID. */
+  gameId?: string
 }
 
 // ---- Compatibility ----------------------------------------------------------
@@ -204,11 +239,6 @@ export interface DetectResult {
   checks?: CompatCheck[]
   /** True when no check failed; installation should stay disabled otherwise. */
   compatible?: boolean
-}
-
-export interface Settings {
-  libraryRoot: string
-  pythonPath: string | null
 }
 
 export interface AppInfo {
@@ -263,12 +293,6 @@ export interface BootstrapResult {
 
 // ---- Settings -------------------------------------------------------------
 
-export interface AppSettings {
-  /** Custom games folder, null = default (<libraryRoot>/games). */
-  gamesDir: string | null
-  runtimeRepo: string
-}
-
 export interface SetGamesDirResult {
   ok: boolean
   moved: number
@@ -289,40 +313,15 @@ export interface LibraryScanResult {
 
 // ---- Application updates ---------------------------------------------------
 
-export type UpdateStatus =
-  | 'idle'
-  | 'checking'
-  | 'current'
-  | 'available'
-  | 'downloading'
-  | 'ready'
-  | 'installing'
-  | 'error'
+export type UpdateStatus = 'idle' | 'checking' | 'current' | 'available' | 'error'
 
 export interface UpdateState {
   status: UpdateStatus
-  /** Version currently running. */
-  currentVersion: string
+  currentVersion?: string
   /** Version offered by the update, when one was found. */
   version?: string
-  /** 0..100 while downloading. */
-  percent?: number
-  /** Release notes (Markdown) for the offered/installed version. */
-  notes?: string
-  /** Short line for the header. */
-  message?: string
-  /** Longer explanation for the error state. */
+  /** Why the check failed. */
   detail?: string
-  /** True when the user asked for this check (enables "up to date" feedback). */
-  manual?: boolean
-}
-
-/** Release notes of an update that was installed, shown once after restart. */
-export interface WhatsNew {
-  version: string
-  /** Version the update was installed from, best effort. */
-  from?: string
-  notes: string
 }
 
 // ---- Store -----------------------------------------------------------------
@@ -470,7 +469,7 @@ export interface GamePerformanceProfile {
   detail?: string
 }
 
-/** A host display reported by Electron; used for read-only refresh info. */
+/** A host display; used for read-only refresh info. */
 export interface DisplayInfo {
   id: number
   label: string
@@ -479,7 +478,6 @@ export interface DisplayInfo {
   height: number
   /** Hz as reported by the OS. */
   refreshRate: number
-  scaleFactor: number
   primary: boolean
 }
 
@@ -506,7 +504,7 @@ export interface TrophyPackageInfo {
   error?: string
 }
 
-/** API exposed on window.api via the preload contextBridge. */
+/** The Rust commands and events the UI uses, available as window.api. */
 export interface LibraryApi {
   appInfo: () => Promise<AppInfo>
   selectFolder: () => Promise<string | null>
@@ -515,11 +513,21 @@ export interface LibraryApi {
   list: () => Promise<Game[]>
   /** Re-read the library from disk and adopt installs missing from the index. */
   scan: () => Promise<LibraryScanResult>
+  /** Fires when a game starts, exits or is otherwise changed by the backend. */
+  onLibraryChanged: (callback: () => void) => () => void
   install: (req: ImportRequest) => Promise<{ jobId: string }>
-  launch: (id: string) => Promise<{ ok: boolean; error?: string }>
-  remove: (id: string) => Promise<{ ok: boolean }>
-  /** Host displays and their refresh rates (read-only). */
+  onInstallProgress: (callback: (progress: InstallProgress) => void) => () => void
+  /** Rejects with a readable reason when the game cannot be started. */
+  launch: (id: string) => Promise<void>
+  /** Fires with a readable reason when a launched game dies while starting. */
+  onGameFailed: (callback: (message: string) => void) => () => void
+  rename: (id: string, name: string) => Promise<Game>
+  openFolder: (id: string) => Promise<void>
+  /** Deletes the game's files, its saves included. */
+  remove: (id: string) => Promise<void>
   displays: () => Promise<DisplayInfo[]>
+  /** Names of the graphics cards games can run on. */
+  gpus: () => Promise<string[]>
   /** Live metrics for a game's current or most recent run. */
   session: (id: string) => Promise<GameSession>
   /** The game's own 120 Hz output flag, read from its installed metadata. */
@@ -532,33 +540,19 @@ export interface LibraryApi {
   trophyPackage: (id: string) => Promise<TrophyPackageInfo>
   /** Delete the game's shader/pipeline cache (safe; rebuilt on next launch). */
   clearShaderCache: (id: string) => Promise<ClearShaderCacheResult>
-  onInstallProgress: (cb: (p: InstallProgress) => void) => () => void
-  coverUrl: (game: Game) => string | null
+  /** URL of an image inside the game's install folder. */
+  artUrl: (game: Game, file: string | null | undefined) => string | null
 
   /** Check for a runtime release and install it when missing/outdated. */
   runBootstrap: () => Promise<BootstrapResult>
   /** Streamed checklist progress while runBootstrap is executing. */
-  onBootstrapStep: (cb: (step: BootstrapStep) => void) => () => void
-  /** The tray / app menu asks the UI to open the install dialog. */
-  onOpenInstall: (cb: () => void) => () => void
-  getSettings: () => Promise<AppSettings>
+  onBootstrapStep: (callback: (step: BootstrapStep) => void) => () => void
   /** Point new installs at another folder, relocating installed games. */
   setGamesDir: (dir: string) => Promise<SetGamesDirResult>
-
-  /** Current app-update status (also pushed on update:state). */
-  updateState: () => Promise<UpdateState>
   /** Ask GitHub whether a newer NovaPS5 release exists. */
   checkForUpdates: () => Promise<UpdateState>
-  /** Restart into an update that has finished downloading. */
-  installUpdate: () => Promise<{ ok: boolean }>
-  onUpdateState: (cb: (state: UpdateState) => void) => () => void
-  /** Release notes of the update installed by the last restart, once. */
-  whatsNew: () => Promise<WhatsNew | null>
-  /** Mark the "what's new" notice as seen. */
-  dismissWhatsNew: () => Promise<void>
   /** Open an http(s) link in the user's browser. */
   openExternal: (url: string) => Promise<void>
-  /** Open the Windows display settings page (refresh-rate fix). */
   openDisplaySettings: () => Promise<void>
 
   // ---- Store ----------------------------------------------------------------
@@ -567,11 +561,9 @@ export interface LibraryApi {
   storeSettings: () => Promise<StoreSettings>
   /** Change the region or the self-hosted catalog source. */
   storeSetSettings: (patch: Partial<StoreSettings>) => Promise<StoreSettings>
-  /** Browse the catalog (PS Store metadata + the user's own catalog). */
-  storeBrowse: (query?: StoreSearchQuery) => Promise<StoreSearchResult>
-  /** Search by title. */
+  /** Browse or search the PS Store metadata and the user's own catalog. */
   storeSearch: (query: StoreSearchQuery) => Promise<StoreSearchResult>
-  /** Hand-picked featured titles for the store's hero area. */
+  /** Titles for the store's hero area. */
   storeFeatured: () => Promise<StoreGame[]>
   /** Games the user added to their store library. */
   storeLibrary: () => Promise<StoreEntry[]>
@@ -579,11 +571,8 @@ export interface LibraryApi {
   storeRemove: (id: string) => Promise<StoreEntry[]>
   /** Attach (or clear) a download URL for a game the user hosts themselves. */
   storeSetDownload: (id: string, url: string | null) => Promise<StoreEntry[]>
-
-  /** Download a self-hosted archive, then convert and install it. */
-  storeDownload: (id: string, url?: string) => Promise<{ jobId: string }>
-  /** Convert and install a local dump/archive already on disk. */
-  storeInstallLocal: (id: string, sourcePath: string) => Promise<{ jobId: string }>
+  /** Install from a URL or local path; defaults to the entry's download URL. */
+  storeInstall: (id: string, target?: string) => Promise<{ jobId: string }>
   storeCancelDownload: (jobId: string) => Promise<{ ok: boolean }>
-  onStoreProgress: (cb: (progress: StoreDownloadProgress) => void) => () => void
+  onStoreProgress: (callback: (progress: StoreDownloadProgress) => void) => () => void
 }

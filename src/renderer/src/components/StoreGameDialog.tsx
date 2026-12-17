@@ -9,6 +9,7 @@ import {
   Loader2,
   Play,
   Plus,
+  SlidersHorizontal,
   Trash2
 } from 'lucide-react'
 import type { StoreGame } from '@shared/types'
@@ -26,12 +27,7 @@ import { Progress } from '@/components/ui/progress'
 import { useStore } from '@/store/useStore'
 import { useLibrary } from '@/store/useLibrary'
 import { formatBytes } from '@/lib/format'
-import { GameGraphicsSettings } from './GameGraphics'
-
-function messageOf(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error)
-  return text.replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^Error:\s*/, '')
-}
+import { messageOf } from '@/lib/utils'
 
 export function StoreGameDialog() {
   const game = useStore((state) => state.activeGame)
@@ -42,8 +38,7 @@ export function StoreGameDialog() {
   const addToLibrary = useStore((state) => state.addToLibrary)
   const removeFromLibrary = useStore((state) => state.removeFromLibrary)
   const setDownloadUrl = useStore((state) => state.setDownloadUrl)
-  const download = useStore((state) => state.download)
-  const installLocal = useStore((state) => state.installLocal)
+  const install = useStore((state) => state.install)
   const installedGame = useLibrary((state) => {
     const byId = entry?.installedGameId
       ? state.games.find((candidate) => candidate.id === entry.installedGameId)
@@ -93,7 +88,7 @@ export function StoreGameDialog() {
     run(async () => {
       await ensureEntry()
       // Use a URL the user just typed even if they didn't press Save first.
-      await download(game.id, url.trim() || downloadUrl || undefined)
+      await install(game.id, url.trim() || downloadUrl || undefined)
     })
 
   const saveUrl = (): Promise<void> =>
@@ -107,7 +102,7 @@ export function StoreGameDialog() {
       const source = await window.api.selectArchive()
       if (!source) return
       await ensureEntry()
-      await installLocal(game.id, source)
+      await install(game.id, source)
     })
 
   const pickFolder = (): Promise<void> =>
@@ -115,7 +110,7 @@ export function StoreGameDialog() {
       const source = await window.api.selectFolder()
       if (!source) return
       await ensureEntry()
-      await installLocal(game.id, source)
+      await install(game.id, source)
     })
 
   const releaseYear = game.releaseDate ? new Date(game.releaseDate).getFullYear() : null
@@ -172,13 +167,25 @@ export function StoreGameDialog() {
 
           <div className="flex flex-wrap gap-2">
             {installedGame ? (
-              <Button
-                onClick={() => window.api.launch(installedGame.id)}
-                disabled={installedGame.status === 'error'}
-                title={installedGame.status === 'error' ? installedGame.error : undefined}
-              >
-                <Play /> Play
-              </Button>
+              <>
+                <Button
+                  onClick={() => void useLibrary.getState().launch(installedGame.id)}
+                  disabled={installedGame.status === 'error' || installedGame.running}
+                  title={installedGame.status === 'error' ? installedGame.error : undefined}
+                >
+                  <Play /> {installedGame.running ? 'Running' : 'Play'}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    openGame(null)
+                    useLibrary.getState().setView('library')
+                    useLibrary.getState().select(installedGame.id)
+                  }}
+                >
+                  <SlidersHorizontal /> Game settings
+                </Button>
+              </>
             ) : null}
 
             {entry ? (
@@ -209,10 +216,6 @@ export function StoreGameDialog() {
               </Button>
             ) : null}
           </div>
-
-          {installedGame && installedGame.status === 'ready' ? (
-            <GameGraphicsSettings game={installedGame} />
-          ) : null}
 
           {actionError ? (
             <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300">

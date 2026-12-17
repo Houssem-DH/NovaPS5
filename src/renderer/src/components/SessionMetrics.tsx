@@ -1,18 +1,12 @@
 import { useEffect, useId, useState } from 'react'
-import { Activity, AlertTriangle, Gauge, Info, Loader2, Play, Timer } from 'lucide-react'
+import { Activity, AlertTriangle, Gauge, Info, Loader2, Play } from 'lucide-react'
 import type {
   DisplayInfo,
   Game,
   GamePerformanceProfile,
   GameSession
 } from '@shared/types'
-import { graphicsBridge } from '@/store/useLibrary'
-import { cn } from '@/lib/utils'
-
-function messageOf(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error)
-  return text.replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^Error:\s*/, '')
-}
+import { cn, messageOf } from '@/lib/utils'
 
 function showRate(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return '—'
@@ -86,14 +80,14 @@ function framerateVerdict(
       return {
         tone: 'warn',
         label: '≈60 FPS — display and game limits',
-        detail: `The display runs at ${refreshLabel(refresh)} and this game does not advertise 120 Hz output, so AnyPS5 stays on its 59.94 Hz clock. Raising the display alone will not unlock this game.`
+        detail: `The display runs at ${refreshLabel(refresh)} and this game has no 120 Hz mode, so it stays at 60. A faster display alone will not change that.`
       }
     }
     if (belowHighFrameRate) {
       return {
         tone: 'warn',
         label: '≈60 FPS — display limited',
-        detail: `The display runs at ${refreshLabel(refresh)}. Raise it to 120 Hz or higher in Windows display settings; until then AnyPS5 keeps its 59.94 Hz clock.`
+        detail: `The display runs at ${refreshLabel(refresh)}. Set it to 120 Hz or more in Windows display settings to allow more than 60 FPS.`
       }
     }
     if (profile?.highFrameRate === false) {
@@ -101,7 +95,7 @@ function framerateVerdict(
         tone: 'warn',
         label: '≈60 FPS — game-side cap',
         detail:
-          'This game does not advertise 120 Hz output, so AnyPS5 runs it on the 59.94 Hz clock. That limit is in the game metadata, not a missing NovaPS5 setting.'
+          'This game has no 120 Hz mode, so 60 FPS is its maximum.'
       }
     }
     if (profile?.highFrameRate === true) {
@@ -109,14 +103,14 @@ function framerateVerdict(
         tone: 'info',
         label: '≈60 FPS — in-game limit',
         detail:
-          'The 120 Hz output path is available, so the game itself is holding 60 FPS. Check its quality/performance mode or internal frame cap.'
+          'Your display and this game both allow 120 Hz, so the game itself is holding 60 FPS. Look for a performance mode in its own settings.'
       }
     }
     return {
       tone: 'info',
       label: '≈60 FPS',
       detail:
-        'Check the display refresh rate and the game’s own frame cap. AnyPS5 cannot exceed 59.94 FPS without the title’s 119.88 Hz output mode.'
+        'This is the normal maximum for games without a 120 Hz mode.'
     }
   }
 
@@ -133,7 +127,7 @@ function framerateVerdict(
     return {
       tone: 'good',
       label: '≈120 FPS',
-      detail: 'This run is using AnyPS5’s 119.88 Hz output path.'
+      detail: 'The game is using its 120 Hz mode.'
     }
   }
 
@@ -146,7 +140,7 @@ function Sparkline({ session }: { session: GameSession }) {
   if (fps.length < 2) {
     return (
       <div className="flex h-[72px] items-center justify-center rounded-lg border border-border/50 bg-background/40 text-[11px] text-muted-foreground">
-        Waiting for the first present samples…
+        Waiting for more frames…
       </div>
     )
   }
@@ -231,31 +225,30 @@ function Stat({ label, value, accent }: { label: string; value: string; accent?:
 }
 
 /**
- * Live view of the videoout telemetry AnyPS5 writes when
- * APS5_VIDEOOUT_TELEMETRY_DIR is set. Samples arrive every 30 presents, so the
- * chart is a trend line, not a full frame trace.
+ * Frame rate of the current or last run. The runtime reports one sample every
+ * 30 frames, so the chart is a trend line, not a full frame trace.
  */
-export function SessionMetrics({
-  game,
-  telemetryEnabled,
-  profile,
-  display
-}: {
-  game: Game
-  telemetryEnabled: boolean
-  profile: GamePerformanceProfile | null
-  display: DisplayInfo | undefined
-}) {
+export function SessionMetrics({ game }: { game: Game }) {
+  const telemetryEnabled = game.graphics?.telemetry !== false
+  const [display, setDisplay] = useState<DisplayInfo>()
+  const [profile, setProfile] = useState<GamePerformanceProfile | null>(null)
   const [session, setSession] = useState<GameSession | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    window.api.displays().then((all) => setDisplay(all.find((one) => one.primary) ?? all[0]), () => {})
+    window.api.performance(game.id).then(setProfile, () => setProfile(null))
+  }, [game.id])
 
   useEffect(() => {
     let cancelled = false
     let timer: number | undefined
 
     const poll = async (): Promise<void> => {
+      // Minimized or hidden: nothing to draw, so skip the work; the next visible tick catches up.
+      if (document.hidden) return
       try {
-        const next = await graphicsBridge().session(game.id)
+        const next = await window.api.session(game.id)
         if (!cancelled) {
           setSession(next)
           setError(null)
@@ -279,15 +272,12 @@ export function SessionMetrics({
   const live = session?.active === true
 
   return (
-    <div className="mt-2 rounded-xl border border-border/60 bg-secondary/10 p-3">
+    <section className="panel p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Activity className="h-4 w-4 text-muted-foreground" />
           <div>
-            <div className="text-xs font-medium text-foreground/90">Session monitor</div>
-            <div className="text-[11px] text-muted-foreground">
-              Live FPS sampled from AnyPS5 videoout telemetry.
-            </div>
+            <h2 className="text-sm font-medium">Frame rate</h2>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -315,28 +305,16 @@ export function SessionMetrics({
       {!telemetryEnabled ? (
         <div className="mt-3 flex items-start gap-2 rounded-lg border border-border/50 bg-background/40 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
           <Gauge className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            Session monitoring is turned off for this game. Enable it above, save, then launch the
-            game to collect FPS samples.
-          </span>
+          <span>FPS history is off for this game. Turn it on under Graphics, Advanced.</span>
         </div>
       ) : error ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-red-300">
           <span className="min-w-0 flex-1">{error}</span>
-          {error.toLowerCase().includes('preload') ? (
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="rounded-md border border-border/60 px-2 py-1 text-[11px] hover:text-foreground"
-            >
-              Reload window
-            </button>
-          ) : null}
         </div>
       ) : live && !hasSamples ? (
         <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5 text-[11px] text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Game is running — waiting for the first telemetry present line.
+          The game is running. Waiting for its first frames…
         </div>
       ) : session && hasSamples ? (
         <>
@@ -378,39 +356,26 @@ export function SessionMetrics({
             <span>
               Max <span className="font-mono text-foreground/80">{showRate(stats?.maximum ?? 0)}</span>
             </span>
-            <span className="flex items-center gap-1">
-              <Timer className="h-3 w-3" />
-              {session.samples.length} samples
-            </span>
             {session.dropped > 0 ? (
               <span className="flex items-center gap-1 text-amber-300">
                 <AlertTriangle className="h-3 w-3" />
-                {session.dropped} telemetry drops
+                {session.dropped} readings missed
               </span>
             ) : null}
-            <span>one sample every 30 presents</span>
           </div>
         </>
       ) : session?.startedAt && !session.telemetry ? (
         <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5 text-[11px] text-muted-foreground">
           <Gauge className="h-3.5 w-3.5" />
-          The last run was launched with monitoring off. Enable it above and launch again to collect
-          samples.
+          The last session was not recorded.
         </div>
       ) : (
         <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5 text-[11px] text-muted-foreground">
           <Play className="h-3.5 w-3.5" />
-          Launch this game to start collecting session metrics.
+          Play the game to see its frame rate here.
         </div>
       )}
 
-      <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
-        Samples come from the runtime&apos;s local <span className="font-mono">videoout.jsonl</span>;
-        NovaPS5 reads only the FPS lines. The 1% low is the average of the slowest 1% of samples,
-        useful for spotting stutter. A flat ≈60 line is AnyPS5&apos;s 59.94 Hz flip clock unless the
-        game requests its 119.88 Hz output mode. The monitor keeps the last run visible after the
-        game exits.
-      </p>
-    </div>
+    </section>
   )
 }

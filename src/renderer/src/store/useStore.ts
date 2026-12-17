@@ -4,9 +4,9 @@ import type {
   StoreEntry,
   StoreGame,
   StoreRegion,
-  StoreSearchResult,
   StoreSettings
 } from '@shared/types'
+import { messageOf } from '@/lib/utils'
 
 const PAGE_SIZE = 36
 
@@ -15,13 +15,6 @@ let pageRequest = 0
 
 function featuredKey(settings: StoreSettings | null): string {
   return `${settings?.region ?? ''}|${settings?.catalogUrl ?? ''}`
-}
-
-function message(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error)
-  return text
-    .replace(/^Error invoking remote method '[^']+':\s*/, '')
-    .replace(/^Error:\s*/, '')
 }
 
 function dedupeGames(games: StoreGame[]): StoreGame[] {
@@ -63,8 +56,7 @@ interface StoreState {
   addToLibrary: (game: StoreGame) => Promise<void>
   removeFromLibrary: (id: string) => Promise<void>
   setDownloadUrl: (id: string, url: string | null) => Promise<void>
-  download: (id: string, url?: string) => Promise<void>
-  installLocal: (id: string, sourcePath: string) => Promise<void>
+  install: (id: string, target?: string) => Promise<void>
   saveSettings: (patch: Partial<StoreSettings>) => Promise<void>
   openGame: (game: StoreGame | null) => void
   setProgress: (progress: StoreDownloadProgress) => void
@@ -111,7 +103,7 @@ export const useStore = create<StoreState>((set, get) => ({
         })
         .catch(() => {})
     } catch (error) {
-      set({ error: message(error) })
+      set({ error: messageOf(error) })
     }
     await get().fetchPage(true)
     set({ loading: false, loaded: true })
@@ -123,18 +115,12 @@ export const useStore = create<StoreState>((set, get) => ({
     const pageOffset = reset ? 0 : offset
     set(reset ? { loading: true, error: null } : { loadingMore: true })
     try {
-      const result: StoreSearchResult = query.trim()
-        ? await window.api.storeSearch({
-            text: query.trim(),
-            genre: genre || undefined,
-            offset: pageOffset,
-            size: PAGE_SIZE
-          })
-        : await window.api.storeBrowse({
-            genre: genre || undefined,
-            offset: pageOffset,
-            size: PAGE_SIZE
-          })
+      const result = await window.api.storeSearch({
+        text: query.trim() || undefined,
+        genre: genre || undefined,
+        offset: pageOffset,
+        size: PAGE_SIZE
+      })
 
       if (request !== pageRequest) return
       set((state) => ({
@@ -146,7 +132,7 @@ export const useStore = create<StoreState>((set, get) => ({
       }))
     } catch (error) {
       if (request !== pageRequest) return
-      set({ error: message(error), ...(reset ? { games: [], hasMore: false } : {}) })
+      set({ error: messageOf(error), ...(reset ? { games: [], hasMore: false } : {}) })
     } finally {
       if (request === pageRequest) set({ loading: false, loadingMore: false })
     }
@@ -190,13 +176,8 @@ export const useStore = create<StoreState>((set, get) => ({
     }))
   },
 
-  download: async (id, url) => {
-    await window.api.storeDownload(id, url)
-    await get().refreshLibrary()
-  },
-
-  installLocal: async (id, sourcePath) => {
-    await window.api.storeInstallLocal(id, sourcePath)
+  install: async (id, target) => {
+    await window.api.storeInstall(id, target)
   },
 
   saveSettings: async (patch) => {
@@ -215,7 +196,7 @@ export const useStore = create<StoreState>((set, get) => ({
         .catch(() => {})
       await get().fetchPage(true)
     } catch (error) {
-      set({ error: message(error) })
+      set({ error: messageOf(error) })
       throw error
     } finally {
       set({ loading: false })

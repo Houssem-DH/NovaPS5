@@ -4,7 +4,6 @@ import {
   FileArchive,
   Package,
   Loader2,
-  Play,
   CheckCircle2,
   AlertTriangle,
   XCircle
@@ -22,14 +21,18 @@ import { Progress } from '@/components/ui/progress'
 import { useLibrary } from '@/store/useLibrary'
 import type { DetectResult } from '@shared/types'
 import { formatBytes } from '@/lib/format'
+import { messageOf } from '@/lib/utils'
 
 export function InstallDialog() {
-  const { installOpen, setInstallOpen, installing, setInstalling, load, launch } = useLibrary()
+  const { installOpen, installSource, installReplaces, closeInstall, installing, setInstalling, games, select, setView } =
+    useLibrary()
 
   const [source, setSource] = useState<string | null>(null)
   const [detect, setDetect] = useState<DetectResult | null>(null)
   const [scanning, setScanning] = useState(false)
-  const [name, setName] = useState('')
+  /** Only what the user typed: the title inside the dump is used otherwise. */
+  const [name, setName] = useState<string | null>(null)
+  const [starting, setStarting] = useState(false)
 
   const running = installing?.status === 'running'
   const done = installing?.status === 'done'
@@ -38,46 +41,63 @@ export function InstallDialog() {
   const reset = (): void => {
     setSource(null)
     setDetect(null)
-    setName('')
+    setName(null)
     setInstalling(null)
   }
 
   const handleOpenChange = (open: boolean): void => {
-    if (!open && !running) reset()
-    setInstallOpen(open)
+    if (open) return
+    // An install keeps running in the background; the sidebar shows its progress.
+    if (!running) reset()
+    closeInstall()
+  }
+
+  const inspect = async (path: string): Promise<void> => {
+    setSource(path)
+    setDetect(null)
+    setName(null)
+    setScanning(true)
+    try {
+      setDetect(await window.api.detect(path))
+    } catch (error) {
+      setDetect({ isDump: false, reason: messageOf(error) })
+    } finally {
+      setScanning(false)
+    }
   }
 
   const pick = async (kind: 'folder' | 'archive'): Promise<void> => {
     const path = kind === 'folder' ? await window.api.selectFolder() : await window.api.selectArchive()
-    if (!path) return
-    setSource(path)
-    setDetect(null)
-    setScanning(true)
-    const result = await window.api.detect(path)
-    setScanning(false)
-    setDetect(result)
-    if (result.isDump && result.name) setName(result.name)
-  }
-
-  const start = async (): Promise<void> => {
-    if (!source) return
-    await window.api.install({ sourcePath: source, name: name.trim() || undefined })
+    if (path) await inspect(path)
   }
 
   useEffect(() => {
-    if (!done) return
-    load()
-    // The dialog stays open on purpose: the user must see the launch-test
-    // verdict (works / not working) before dismissing it.
+    if (installOpen && installSource) void inspect(installSource)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [done])
+  }, [installOpen, installSource])
 
+  const start = async (): Promise<void> => {
+    if (!source) return
+    setStarting(true)
+    try {
+      await window.api.install({ sourcePath: source, name: name?.trim() || undefined, gameId: installReplaces ?? undefined })
+    } catch (error) {
+      setDetect({ isDump: false, reason: messageOf(error) })
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  // The same choice the backend makes.
+  const replaced = games.find((game) => game.id === installReplaces)
+  const installed = !detect?.isDump
+    ? undefined
+    : ((detect.titleId && games.find((game) => game.titleId === detect.titleId)) ||
+      (!detect.titleId || !replaced?.titleId ? replaced : undefined))
   const showProgress = installing && (running || done || failed)
   const works = done && installing?.launchState === 'works'
   const launchFailed = done && installing?.launchState === 'failed'
-  const conversionFailed = done && installing?.conversionFailed === true
-  const warningCount =
-    detect?.checks?.filter((check) => check.status === 'warn' && check.id !== 'modules').length ?? 0
+  const warningCount = detect?.checks?.filter((check) => check.status === 'warn').length ?? 0
   const readyWithNotes = !!detect?.compatible && warningCount > 0
 
   return (
@@ -86,7 +106,7 @@ export function InstallDialog() {
         <DialogHeader>
           <DialogTitle>Install a game</DialogTitle>
           <DialogDescription>
-            Convert a PS5 dump you own into a playable Windows game — fully automated.
+            Choose a PS5 game dump you own. NovaPS5 converts it so it runs on this PC.
           </DialogDescription>
         </DialogHeader>
 
@@ -94,10 +114,8 @@ export function InstallDialog() {
           <div className="space-y-4 py-2">
             <div className="flex items-start gap-3">
               {done ? (
-                conversionFailed ? (
+                launchFailed ? (
                   <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-amber-400" />
-                ) : launchFailed ? (
-                  <XCircle className="mt-0.5 h-6 w-6 shrink-0 text-red-400" />
                 ) : (
                   <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-400" />
                 )
@@ -109,46 +127,24 @@ export function InstallDialog() {
               <div className="min-w-0 flex-1">
                 <p className="break-all text-sm font-medium leading-snug" title={installing?.message}>
                   {done
-                    ? conversionFailed
-                      ? 'Installed — conversion failed'
-                      : launchFailed
-                        ? 'Installed — launch test failed'
-                        : works
-                          ? 'Installed — launch test passed'
-                          : 'Installed — ready to play'
+                    ? launchFailed
+                      ? 'Installed, but the test start did not work'
+                      : 'Installed and working'
                     : failed
-                      ? 'Conversion failed'
+                      ? 'The game could not be installed'
                       : installing?.message}
                 </p>
                 {installing?.gameName && done && (
                   <p className="break-words text-xs text-muted-foreground">{installing.gameName}</p>
                 )}
-                {conversionFailed && (
-                  <p className="mt-1 break-all text-xs text-amber-300">
-                    The game could not be converted, so there is nothing to launch. The dump
-                    was kept — you can retry it later from the same source.
+                {launchFailed && (
+                  <p className="mt-1 break-words text-xs text-muted-foreground">
+                    Reason: {installing?.launchDetail}
                   </p>
                 )}
-                {conversionFailed && installing?.launchDetail && (
-                  <p className="mt-1 break-all text-xs text-muted-foreground">
-                    {installing.launchDetail}
-                  </p>
-                )}
-                {done && launchFailed && !conversionFailed && (
-                  <p className="mt-1 break-all text-xs text-red-300">
-                    The game did not start: {installing?.launchDetail}
-                  </p>
-                )}
-                {done && works && (
-                  <p className="mt-1 text-xs text-emerald-300/90">
-                    The game started and kept running — it works.
-                  </p>
-                )}
-                {done && works && (
+                {works && (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    The test launch uses default graphics. Close the game, then open its
-                    Graphics &amp; launch panel to set present mode, GPU, overlay, or shader cache
-                    before your next launch.
+                    The game started and is still running, so you can play right away.
                   </p>
                 )}
                 {failed && installing?.error && (
@@ -164,31 +160,24 @@ export function InstallDialog() {
 
             {!done && !failed && (
               <p className="text-xs text-muted-foreground">
-                This can take a few minutes for large games. The app unwraps, relinks, and arranges everything
-                automatically — after that it launches the game once to verify it works.
+                Large games take a few minutes. You can close this window; the install continues. At the end the game
+                starts once to check that it works.
               </p>
             )}
 
             {done && (
               <div className="flex gap-2">
-                {!conversionFailed && (
-                  <Button
-                    className="flex-1"
-                    onClick={() => {
-                      if (installing?.gameId) void launch(installing.gameId)
-                    }}
-                  >
-                    <Play className="h-4 w-4" /> {launchFailed ? 'Play anyway' : 'Play'}
-                  </Button>
-                )}
                 <Button
-                  variant="outline"
                   className="flex-1"
                   onClick={() => {
-                    reset()
-                    setInstallOpen(false)
+                    setView('library')
+                    select(installing?.gameId ?? null)
+                    handleOpenChange(false)
                   }}
                 >
+                  Open game page
+                </Button>
+                <Button variant="outline" className="flex-1" onClick={() => handleOpenChange(false)}>
                   Close
                 </Button>
               </div>
@@ -222,14 +211,14 @@ export function InstallDialog() {
 
             {scanning && (
               <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/50 p-3 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" /> Scanning source…
+                <Loader2 className="h-4 w-4 animate-spin" /> Checking…
               </div>
             )}
 
             {detect && !detect.isDump && (
               <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{detect.reason}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{detect.reason}</span>
               </div>
             )}
 
@@ -238,14 +227,21 @@ export function InstallDialog() {
                 <div className="min-w-0">
                   <div className="break-words font-medium">{detect.name}</div>
                   <div className="break-words text-xs text-muted-foreground">
-                    {detect.titleId ?? 'Unknown title ID'} · {formatBytes(detect.sizeBytes ?? 0)}
-                    {detect.hasCover ? ' · cover art found' : ''}
+                    {detect.titleId ? `${detect.titleId} · ` : ''}
+                    {formatBytes(detect.sizeBytes ?? 0)}
                   </div>
                 </div>
                 <div>
-                  <span className="mb-1.5 block text-sm font-medium">Name (editable)</span>
-                  <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={detect.name} />
+                  <label htmlFor="install-name" className="mb-1.5 block text-sm font-medium">Name</label>
+                  <Input id="install-name" value={name ?? (installed?.customName ? installed.name : detect.name) ?? ''} maxLength={90} onChange={(e) => setName(e.target.value)} />
                 </div>
+                {installed && (
+                  <p className="text-xs text-muted-foreground">
+                    {installed.running
+                      ? 'This game is running. Close it before you reinstall it.'
+                      : 'Already installed. Installing again replaces the game files and keeps your saves and settings.'}
+                  </p>
+                )}
               </div>
             )}
 
@@ -265,7 +261,7 @@ export function InstallDialog() {
                     {!detect.compatible
                       ? 'Issues found'
                       : readyWithNotes
-                        ? `Ready — ${warningCount} note${warningCount === 1 ? '' : 's'}`
+                        ? `Ready, ${warningCount} note${warningCount === 1 ? '' : 's'}`
                         : 'Ready to convert'}
                   </span>
                 </div>
@@ -298,10 +294,10 @@ export function InstallDialog() {
             <Button
               className="w-full"
               size="lg"
-              disabled={!detect?.isDump || scanning || detect?.compatible === false}
+              disabled={!detect?.isDump || scanning || starting || detect.compatible === false || installed?.running}
               onClick={start}
             >
-              <Package className="h-4 w-4" /> Install
+              <Package className="h-4 w-4" /> {installed ? 'Reinstall' : 'Install'}
             </Button>
             {detect?.isDump && detect.compatible === false && (
               <p className="text-center text-xs text-red-300">

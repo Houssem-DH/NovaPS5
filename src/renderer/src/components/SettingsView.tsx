@@ -1,23 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import {
-  CheckCircle2,
-  Database,
-  Download,
-  FolderOpen,
-  Github,
-  Loader2,
-  Package,
-  RefreshCw,
-  ShieldCheck,
-  Sparkles,
-  Terminal,
-  Wrench,
-  XCircle
-} from 'lucide-react'
+import { CheckCircle2, FolderOpen, Loader2, Package, RefreshCw, ShieldCheck, Sparkles, Terminal, Wrench, XCircle } from 'lucide-react'
 import { useLibrary } from '@/store/useLibrary'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
+import { UpdateButton } from '@/components/UpdateButton'
+import { cn, messageOf } from '@/lib/utils'
 
 function Section({
   title,
@@ -77,14 +64,13 @@ function Row({
   )
 }
 
-function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'muted'; children: ReactNode }) {
+function Pill({ tone, children }: { tone: 'ok' | 'warn'; children: ReactNode }) {
   return (
     <span
       className={cn(
         'rounded-full border px-2 py-0.5 text-[11px] font-medium',
         tone === 'ok' && 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
-        tone === 'warn' && 'border-amber-500/30 bg-amber-500/10 text-amber-300',
-        tone === 'muted' && 'border-border bg-secondary/60 text-muted-foreground'
+        tone === 'warn' && 'border-amber-500/30 bg-amber-500/10 text-amber-300'
       )}
     >
       {children}
@@ -93,8 +79,7 @@ function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'muted'; children: Rea
 }
 
 export function SettingsView() {
-  const { appInfo, refreshInfo, update, checkUpdates, installUpdate, setUpdateOpen } = useLibrary()
-  const [checking, setChecking] = useState(false)
+  const { appInfo, refreshInfo, load } = useLibrary()
   const [updating, setUpdating] = useState(false)
   const [moving, setMoving] = useState(false)
   const [runtimeMsg, setRuntimeMsg] = useState<string | null>(null)
@@ -105,63 +90,52 @@ export function SettingsView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const recheck = async (): Promise<void> => {
-    setChecking(true)
-    await refreshInfo()
-    setChecking(false)
-  }
-
-  // "Scan for updates" (re)checks the repo and only downloads when a newer
-  // runtime exists — an up-to-date runtime is left untouched.
-  const scanForUpdates = async (): Promise<void> => {
+  const updateRuntime = async (): Promise<void> => {
     setUpdating(true)
     setRuntimeMsg(null)
-    const result = await window.api.runBootstrap()
-    setRuntimeMsg(
-      result.ok
-        ? result.updated
-          ? `Runtime updated to v${result.runtimeVersion}.`
-          : `Runtime v${result.runtimeVersion ?? 'bundled'} is up to date.`
-        : (result.error ?? 'Update check failed.')
-    )
-    await refreshInfo()
-    setUpdating(false)
+    try {
+      const result = await window.api.runBootstrap()
+      setRuntimeMsg(
+        result.ok
+          ? result.updated
+            ? `Updated to version ${result.runtimeVersion}. Reinstall a game to convert it with the new version.`
+            : result.error
+              ? `The update did not work: ${result.error}`
+              : 'You already have the newest version.'
+          : (result.error ?? 'The update failed.')
+      )
+      await refreshInfo()
+    } catch (error) {
+      setRuntimeMsg(messageOf(error))
+    } finally {
+      setUpdating(false)
+    }
   }
 
   const changeGamesDir = async (): Promise<void> => {
     const dir = await window.api.selectFolder()
-    if (!dir) return
-    if (dir === appInfo?.gamesDir) return
+    if (!dir || dir === appInfo?.gamesDir) return
     setMoving(true)
     setGamesMsg(null)
-    const result = await window.api.setGamesDir(dir)
-    setGamesMsg(
-      result.ok
-        ? result.moved > 0
-          ? `Games folder changed — ${result.moved} game${result.moved === 1 ? '' : 's'} moved.`
-          : 'Games folder changed.'
-        : (result.error ?? 'Could not change the games folder.')
-    )
-    await refreshInfo()
-    setMoving(false)
+    try {
+      const { moved } = await window.api.setGamesDir(dir)
+      setGamesMsg(`Games folder changed. ${moved === 1 ? '1 game was' : `${moved} games were`} moved.`)
+    } catch (error) {
+      setGamesMsg(messageOf(error))
+    } finally {
+      // Games that did move before an error are already saved at their new place.
+      await Promise.all([refreshInfo(), load()])
+      setMoving(false)
+    }
   }
 
   const pythonOk = !!appInfo?.pythonPath
   const toolsOk = !!appInfo?.relinkerPresent && !!appInfo?.libsPresent
-  const runtimeOk = toolsOk
   const allOk = pythonOk && toolsOk
 
   return (
     <div className="max-w-3xl">
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-          <p className="text-sm text-muted-foreground">Runtime, storage locations, and conversion tooling.</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={recheck} disabled={checking}>
-          <RefreshCw className={cn('h-4 w-4', checking && 'animate-spin')} /> Re-check
-        </Button>
-      </div>
+      <h1 className="mb-7 text-2xl font-semibold tracking-tight">Settings</h1>
 
       <div
         className={cn(
@@ -174,25 +148,25 @@ export function SettingsView() {
         {allOk ? <ShieldCheck className="h-5 w-5 shrink-0" /> : <XCircle className="h-5 w-5 shrink-0" />}
         <span>
           {allOk
-            ? 'Everything is ready — games can be converted and played.'
-            : 'Some components are missing. Conversion may fail until they are resolved.'}
+            ? 'Everything is ready. You can install and play games.'
+            : 'Something is missing. Games cannot be installed until it is fixed below.'}
         </span>
       </div>
 
-      <Section title="Conversion runtime" description="Downloaded from the AnyPS5 releases; updated automatically.">
+      <Section title="Game engine" description="AnyPS5 converts and runs the games. NovaPS5 looks for a new version each time it starts.">
         <Row
           icon={Package}
-          label="Runtime"
+          label="AnyPS5"
           value={
             appInfo?.runtimeVersion
-              ? `v${appInfo.runtimeVersion} · github.com/${appInfo.runtimeRepo}`
-              : 'Not installed yet — installs automatically on launch'
+              ? `Version ${appInfo.runtimeVersion}`
+              : 'Not installed'
           }
-          badge={runtimeOk ? <Pill tone="ok">Up to date</Pill> : <Pill tone="warn">Not installed</Pill>}
+          badge={toolsOk ? <Pill tone="ok">Installed</Pill> : <Pill tone="warn">Not installed</Pill>}
           action={
-            <Button variant="outline" size="sm" onClick={scanForUpdates} disabled={updating}>
+            <Button variant="outline" size="sm" onClick={updateRuntime} disabled={updating}>
               {updating ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-              {updating ? 'Scanning…' : runtimeOk ? 'Scan for updates' : 'Install runtime'}
+              {updating ? 'Checking…' : toolsOk ? 'Check for update' : 'Install'}
             </Button>
           }
         />
@@ -203,7 +177,7 @@ export function SettingsView() {
         )}
       </Section>
 
-      <Section title="Storage" description="Where installed games are kept. Changing it moves your existing games.">
+      <Section title="Storage" description="Where installed games are kept.">
         <Row
           icon={FolderOpen}
           label="Games folder"
@@ -221,94 +195,37 @@ export function SettingsView() {
           </p>
         )}
         <p className="px-1 text-xs leading-relaxed text-muted-foreground">
-          Every already-installed game is relocated into the new folder — large libraries can take a while. Nothing is
-          deleted if a move fails.
+          Changing the folder moves your installed games there. Moving to another drive can take a while; keep NovaPS5 open.
         </p>
       </Section>
 
-      <Section title="Components" description="Shipped with the app — nothing to install by hand.">
-        <Row
-          icon={Wrench}
-          label="Relinker"
-          value={appInfo?.relinkerPresent ? 'relinker.exe present' : 'Missing — it installs automatically on launch'}
-          ok={appInfo?.relinkerPresent}
-        />
-        <Row
-          icon={Wrench}
-          label="Runtime libraries"
-          value={appInfo?.libsPresent ? `${appInfo.toolsDir}\\libs` : 'libs/ folder missing'}
-          ok={appInfo?.libsPresent}
-        />
-        <Row
-          icon={Terminal}
-          label="Python 3"
-          value={
-            pythonOk
-              ? appInfo?.pythonBundled
-                ? 'Bundled with NovaPS5 — no separate install required'
-                : `Detected: ${appInfo?.pythonPath}`
-              : 'Missing — repair or reinstall NovaPS5'
-          }
-          ok={pythonOk}
-          badge={appInfo?.pythonBundled ? <Pill tone="muted">Bundled</Pill> : undefined}
-        />
-        <Row
-          icon={Database}
-          label="Tools folder"
-          value={appInfo?.toolsDir ?? '…'}
-        />
-      </Section>
+      {!allOk && (
+        <Section title="Missing parts">
+          {!toolsOk && (
+            <Row icon={Wrench} label="AnyPS5" value="Not complete. Use the Install button above." ok={false} />
+          )}
+          {!pythonOk && (
+            <Row icon={Terminal} label="Python" value="Missing from the app. Reinstall NovaPS5." ok={false} />
+          )}
+        </Section>
+      )}
 
-      <Section title="Application updates" description="NovaPS5 keeps itself current from its GitHub releases.">
+      <Section title="App updates">
         <Row
           icon={Sparkles}
           label="NovaPS5"
-          value={appInfo ? `v${appInfo.appVersion}` : '…'}
-          badge={
-            update?.status === 'current' ? (
-              <Pill tone={/no updates published/i.test(update.message ?? '') ? 'muted' : 'ok'}>
-                {update.message ?? 'Up to date'}
-              </Pill>
-            ) : update?.status === 'error' ? (
-              <Pill tone="warn">Check failed</Pill>
-            ) : update?.status === 'ready' || update?.status === 'installing' ? (
-              <Pill tone="warn">v{update.version} ready</Pill>
-            ) : update?.version ? (
-              <Pill tone="warn">v{update.version} available</Pill>
-            ) : undefined
-          }
+          value={appInfo ? `Version ${appInfo.appVersion}` : '…'}
+          action={<UpdateButton />}
         />
-        <Row icon={Github} label="Updates from" value={`github.com/${appInfo?.appRepo ?? 'Houssem-DH/NovaPS5'}`} />
-        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-          {update?.status === 'ready' && (
-            <Button size="sm" onClick={() => void installUpdate()}>
-              <Download className="h-3.5 w-3.5" /> Restart to update
-            </Button>
-          )}
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setUpdateOpen(true)
-              void checkUpdates()
-            }}
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Check for updates
-          </Button>
-        </div>
       </Section>
 
       <Section title="About">
         <div className="panel space-y-3 p-4 text-xs leading-relaxed text-muted-foreground">
           <p>
-            NovaPS5 is a library, converter and launcher built by{' '}
-            <span className="text-foreground">Nova Crafted</span>. It prepares each dump, drives the
-            conversion, arranges the <code className="rounded bg-secondary px-1">app0/</code> runtime layout,
-            then launches the game once to verify it works. Conversion uses your local dump only — nothing
-            is uploaded.
+            NovaPS5 is made by <span className="text-foreground">Nova Crafted</span>. Games are converted on this PC and
+            nothing is uploaded.
           </p>
           <p>
-            The conversion engine is{' '}
             <a
               href="https://github.com/boykopovar/AnyPS5"
               onClick={(event) => {
@@ -319,9 +236,8 @@ export function SettingsView() {
             >
               AnyPS5
             </a>{' '}
-            by <span className="text-foreground">boykopovar</span>: the SELF/fSELF unwrapping, the ELF
-            relinking and the runtime libraries are its work, redistributed here under its license. Please
-            support the upstream project.
+            by <span className="text-foreground">boykopovar</span> converts and runs the
+            games. Please support that project.
           </p>
           <p className="text-[11px] text-muted-foreground/80">
             NovaPS5 v{appInfo?.appVersion ?? '…'} · GPL-2.0-or-later · includes AnyPS5 (GPL-2.0)

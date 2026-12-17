@@ -19,3 +19,11 @@ export function timeAgo(timestamp?: number): string {
   if (days < 30) return `${days}d ago`
   return new Date(timestamp).toLocaleDateString()
 }
+
+export function playTime(seconds?: number): string {
+  if (!seconds) return 'Not played yet'
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 1) return 'Under a minute'
+  if (minutes < 60) return `${minutes} min`
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}

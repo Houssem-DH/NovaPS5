@@ -9,10 +9,10 @@ import { StoreView } from '@/components/StoreView'
 import { StoreGameDialog } from '@/components/StoreGameDialog'
 import { InstallDialog } from '@/components/InstallDialog'
 import { UpdateButton } from '@/components/UpdateButton'
-import { UpdateDialog } from '@/components/UpdateDialog'
+import { RemoveDialog } from '@/components/RemoveDialog'
 import { BootstrapScreen } from '@/components/BootstrapScreen'
 import { invoke } from '@tauri-apps/api/core'
-import { Minus, Square, X } from 'lucide-react'
+import { AlertTriangle, Minus, Square, X } from 'lucide-react'
 
 /** Frameless-window title bar: drags the window; the OS controls sit on top-right. */
 function TitleBar() {
@@ -22,13 +22,12 @@ function TitleBar() {
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) void invoke('window_start_dragging')
       }}
-      className="drag-region flex h-10 shrink-0 items-center gap-2.5 border-b border-border/60 bg-card/40 px-4 backdrop-blur-sm"
+      className="drag-region flex h-10 shrink-0 items-center gap-2.5 border-b border-border/60 bg-card/40 px-4"
     >
       <img src="icon.png" alt="" draggable={false} className="h-[18px] w-[18px] shrink-0 select-none rounded-[5px]" />
       <span className="text-xs font-semibold tracking-tight">
         Nova<span className="text-primary">PS5</span>
       </span>
-      {/* Leaves room for the native window controls pinned to the top-right. */}
       <div className="ml-auto">
         <UpdateButton />
       </div>
@@ -44,40 +43,17 @@ function TitleBar() {
 export default function App() {
   const {
     view,
+    games,
     selectedId,
     load,
     refreshInfo,
     setInstalling,
     bootstrapped,
     setBootstrapped,
-    setInstallOpen,
-    setUpdate,
-    setUpdateOpen,
-    checkWhatsNew
+    checkUpdates,
+    launchError,
+    setLaunchError
   } = useLibrary()
-
-  useEffect(() => {
-    // A renderer hot update can be newer than the preload script, which only
-    // runs when a window is created. Reload once so a rebuilt preload is
-    // picked up; if the preload on disk is old too, useLibrary's guard tells
-    // the user to restart instead of throwing a raw TypeError.
-    if (
-      typeof window.api?.setGameGraphics === 'function' &&
-      typeof window.api?.session === 'function' &&
-      typeof window.api?.performance === 'function' &&
-      typeof window.api?.displays === 'function'
-    ) {
-      return
-    }
-    try {
-      const key = 'novaps5:preload-refresh'
-      if (sessionStorage.getItem(key) === '1') return
-      sessionStorage.setItem(key, '1')
-      window.location.reload()
-    } catch {
-      /* storage unavailable — the settings panel shows the guard message */
-    }
-  }, [])
 
   useEffect(() => {
     // Library IO waits for the runtime bootstrap — the checklist screen owns
@@ -86,52 +62,45 @@ export default function App() {
 
     void load()
     void refreshInfo()
-    // An update installed by the previous run leaves its release notes behind.
-    void checkWhatsNew()
-    void window.api.updateState().then(setUpdate)
-    // Populate the catalog badge even before the Games tab is opened.
-    void useStore.getState().refreshLibrary().catch(() => {})
+    void checkUpdates()
+    const refreshStore = (): void => void useStore.getState().refreshLibrary().catch(() => {})
+    refreshStore()
 
-    const unsubscribe = window.api.onInstallProgress((progress) => {
-      setInstalling(progress)
-      if (progress.status === 'done') void load()
-    })
-    const unsubscribeStore = window.api.onStoreProgress((progress) => {
-      useStore.getState().setProgress(progress)
-      if (progress.status === 'done' || progress.status === 'error') {
-        void useStore.getState().refreshLibrary().catch(() => {})
-      }
-      if (progress.status === 'done') void load()
-    })
-    const unsubscribeInstall = window.api.onOpenInstall(() => setInstallOpen(true))
-    const unsubscribeUpdate = window.api.onUpdateState((next) => {
-      setUpdate(next)
-      // A check started from the tray or the File menu should show its result.
-      if (next.manual && (next.status === 'available' || next.status === 'downloading')) setUpdateOpen(true)
-    })
-    return () => {
-      unsubscribe()
-      unsubscribeStore()
-      unsubscribeInstall()
-      unsubscribeUpdate()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bootstrapped])
+    const subscriptions = [
+      window.api.onLibraryChanged(() => void load()),
+      window.api.onInstallProgress((progress) => {
+        setInstalling(progress)
+        if (progress.status === 'done') void load()
+      }),
+      window.api.onGameFailed(setLaunchError),
+      window.api.onStoreProgress((progress) => {
+        useStore.getState().setProgress(progress)
+        if (progress.status !== 'running') refreshStore()
+        if (progress.status === 'done') void load()
+      })
+    ]
+    // A game that outlived an earlier NovaPS5 window ends without an event.
+    const onFocus = (): void => void load()
+    window.addEventListener('focus', onFocus)
+    subscriptions.push(() => window.removeEventListener('focus', onFocus))
+    return () => subscriptions.forEach((unsubscribe) => unsubscribe())
+  }, [bootstrapped, load, refreshInfo, checkUpdates, setInstalling, setLaunchError])
 
   if (!bootstrapped) {
     return <BootstrapScreen onDone={() => setBootstrapped(true)} />
   }
 
-  const showDetail = view === 'library' && !!selectedId
+  const selected = games.find((game) => game.id === selectedId)
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       <TitleBar />
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <Sidebar />
-        <main className="app-bg flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-6xl px-8 py-8">
-            {view === 'library' && (showDetail ? <GameDetail /> : <LibraryView />)}
+        <main className="app-bg relative flex-1 overflow-y-auto">
+          {/* Remounting on navigation starts every page at its top. */}
+          <div key={`${view}/${selectedId}`} className="mx-auto max-w-6xl px-8 py-8">
+            {view === 'library' && (selected ? <GameDetail game={selected} /> : <LibraryView />)}
             {view === 'store' && <StoreView />}
             {view === 'settings' && <SettingsView />}
           </div>
@@ -139,7 +108,23 @@ export default function App() {
       </div>
       <InstallDialog />
       <StoreGameDialog />
-      <UpdateDialog />
+      <RemoveDialog />
+      {launchError && (
+        <div
+          role="alert"
+          className="pointer-events-auto fixed bottom-6 left-1/2 z-[100] flex w-full max-w-xl -translate-x-1/2 items-start gap-3 rounded-xl border border-red-500/40 bg-card p-4 text-sm shadow-2xl"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+          <span className="min-w-0 flex-1 break-words">{launchError}</span>
+          <button
+            aria-label="Dismiss"
+            onClick={() => setLaunchError(null)}
+            className="rounded-md p-1 text-muted-foreground transition hover:bg-white/10 hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

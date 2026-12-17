@@ -120,9 +120,9 @@
 }
 
 @layer components {
-  /* Frosted surface used for cards, dialogs and grouped settings rows. */
+  /* Surface used for cards, dialogs and grouped settings rows. */
   .panel {
-    @apply rounded-2xl border border-border/60 bg-card/60 backdrop-blur-sm;
+    @apply rounded-2xl border border-border/60 bg-card/80;
   }
 
   /* Muted section label above grouped content. */

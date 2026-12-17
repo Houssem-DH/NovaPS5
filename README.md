@@ -1,7 +1,5 @@
 # NovaPS5
 
-> **Desktop migration in progress:** the React renderer now runs in a Tauri v2 shell. Rust handles library operations, dump/archive installation through AnyPS5, runtime bootstrap, per-game graphics and compatibility settings, session telemetry, and PS Store metadata plus a wishlist. Library scan/repair, the full self-hosted catalog and download workflow, display detection, post-install launch verdicts, and signed app updates still need migration. The new build is not yet a full feature-for-feature replacement; the existing Electron backend remains in `src/main` as a reference.
-
 <p align="center">
   <a href="https://github.com/Houssem-DH/NovaPS5/releases/latest">
     <img height="42" alt="Download NovaPS5 for Windows" src="https://img.shields.io/badge/Download_for_Windows-x64_installer-2F81F7?style=for-the-badge&logo=windows&logoColor=white">
@@ -31,7 +29,7 @@ the game, then **launches it once to tell you whether it works**. No command lin
 > containers to ELF, relinking the imports of the converted ELF, and shipping the runtime libraries the
 > converted executable needs. NovaPS5 is the layer around it: a desktop library, the dump validation and
 > install pipeline, the archive handling, the preflight compatibility report, the install once-and-verify
-> launch test, per-game organisation, self-updating and packaging. Everything that actually makes a PS5
+> launch test, per-game organisation and packaging. Everything that actually makes a PS5
 > binary run on Windows comes from AnyPS5 and is redistributed here under its GPL-2.0 license.
 >
 > NovaPS5 ships `scripts/unwrap_self.py` (taken from AnyPS5) and the AnyPS5 relinker + runtime libraries,
@@ -49,39 +47,34 @@ the game, then **launches it once to tell you whether it works**. No command lin
 </p>
 
 Get the installer from the **[latest release](https://github.com/Houssem-DH/NovaPS5/releases/latest)** —
-the file is named `NovaPS5-Setup-<version>.exe`. Every release page also carries `latest.yml` and a
-`.blockmap`; those exist for the built-in updater and are not needed for a manual install.
+run it and follow the steps.
 
 - **No admin prompt.** The installer runs per-user and can be removed from *Settings ▸ Apps*.
 - **Nothing else to install.** Python is bundled and the AnyPS5 conversion runtime is fetched on first launch.
-- **Self-updating, on your terms.** NovaPS5 checks GitHub on every launch, downloads a newer release in
-  the background, and installs it only when you press **Restart to update**.
+- **Tells you about updates.** NovaPS5 checks GitHub when it starts and links to the new installer. It never
+  installs anything by itself.
 
 ## Features
 
-- **Installs every convertible dump.** Duplicate modules, both `sce_module/` and `sce_modules/`,
-  leftover `*.bak*` files, symlinked or odd archive entries and `.rar` / `.7z` sources are all handled
-  automatically — the installer never destroys a working install (stage-then-swap).
+- **Handles untidy dumps.** Duplicate modules, both `sce_module/` and `sce_modules/`, modules in other
+  folders, leftover `*.bak*` files and `.rar` / `.7z` archives are sorted out automatically. If one module
+  cannot be converted it is left out instead of stopping the install.
+- **Reinstalling keeps your saves.** The new build is prepared next to the old one and swapped in at the
+  end, so a failed install changes nothing.
+- **FSR 1.0 upscaling**, window mode, FPS limit, VSync, FPS counter, language and graphics card, per game.
 - **Loader stand-in libraries are left alone.** `fakelib`-style folders ship fake copies of the console's
   system libraries for other loaders. They are skipped instead of converted: the runtime provides the
   real implementations, and relinking the stubs makes the generated entry point abort on imports the
   runtime does not export (`GetLastError: 127`).
-- **Preflight before install.** The eboot is trial-unwrapped ahead of time, so encrypted or truncated
-  dumps are flagged with a plain reason *before* anything is copied; missing runtime libraries are
-  predicted too.
-- **Works / Not working verdict.** After installing, the game is launched once, watched for 10 seconds
-  with a crash log, and marked **✓ Works** or **✗ Not working** with a readable reason
-  (e.g. `crashed (0xC0000409 — stack buffer overrun / fail-fast)`). Verified games keep running.
+- **Check before install.** Encrypted or already converted dumps and a full disk are reported before anything
+  is copied.
+- **Works / Not working verdict.** After installing, the game is started once and watched for 10 seconds. If it
+  stops, NovaPS5 says why in plain words. A game that works keeps running.
 - **Library scan.** Missed installs on disk are adopted, vanished folders are flagged — no restart needed.
 - **Custom games folder.** Change it in Settings and every installed game is relocated safely.
 - **Runtime updates.** The conversion runtime is fetched from AnyPS5 releases and refreshed
-  automatically; Settings shows *Up to date* with an on-demand **Scan for updates**.
+  when NovaPS5 starts, or from Settings with **Check for update**.
 - **Python is bundled.** End users never install Python — the interpreter ships inside the app.
-- **Updates itself — but only when you say so.** The header shows the update state and checks GitHub on
-  every launch. A newer release downloads in the background and then waits: nothing installs on its own,
-  not even when you quit the app. Click **Restart to update** (header, dialog or Settings) whenever it
-  suits you; NovaPS5 installs the update, restarts and opens a **What's new** dialog with the release
-  notes you published.
 
 ## Requirements
 
@@ -102,6 +95,7 @@ Games are installed into the folder shown under **Settings ▸ Storage** (change
 ```bash
 npm install
 npm run tauri:dev    # React + Tauri development app
+npm run dev:windows  # same, from WSL: cross-compiles and opens a native Windows window
 npm run build        # renderer only
 npm run tauri:build  # Tauri installer for the host platform
 npm run dist         # Windows x64 NSIS installer (cross-build on Linux)
@@ -116,8 +110,11 @@ Windows icon after changing them with `powershell -ExecutionPolicy Bypass -File 
 
 ## Releasing an update
 
-The Tauri updater and its signed release artifacts are not configured yet. Releasing a Tauri build
-through the current GitHub updater flow is not supported until that migration is complete.
+Publish a GitHub release tagged `v<version>` with the installer attached. Running copies compare that tag with
+their own version and link to the release page.
+
+Development builds use the library in the `NOVAPS5_LIBRARY` folder when that variable is set, which keeps tests
+away from your real games.
 
 ## How an install works
 
@@ -153,82 +150,56 @@ Downloads stream to `<libraryRoot>/downloads`, are optionally verified against a
 then go through the same convert/install pipeline as a manual install. Catalog state (region, catalog
 URL and your saved entries) lives in `<libraryRoot>/store.json`.
 
-### Graphics & launch settings
+### Graphics settings
 
-Every installed game has a **Graphics & launch** panel in its library detail page (and in the games
-catalog dialog). NovaPS5 saves the settings per game and applies them to the game process before it
+Every installed game has a **Graphics** page. Settings are saved per game and passed to AnyPS5 when the game
 starts:
 
-- **VSync** — one click on/off. Off uses `immediate`; the advanced selector also exposes FIFO
-  latest ready and mailbox (`ANYPS5_PRESENT_MODE`). Present mode changes latency and tearing, not
-  the frame-rate ceiling: AnyPS5 still paces flips at 59.94 Hz unless the title requests its
-  119.88 Hz output mode.
-- **Vulkan GPU** — leave empty for the first usable device, or name part of a device
-  (`ANYPS5_GPU`).
-- **Performance overlay** — FPS, frame time, graph, draw calls, memory and render/window
-  resolution, with a corner choice (`ANYPS5_OVERLAY`, `ANYPS5_OVERLAY_POS`).
-- **GPU / driver timing** — opt-in overlay lines backed by AnyPS5 profiling
-  (`APS5_PROFILE_GPU`, `APS5_PROFILE_DRAW`). They add overhead, so the overlay marks a profiled
-  run and its numbers are not comparable with a normal one.
-- **Session monitor** — records `videoout.jsonl` locally in a per-launch telemetry folder
-  (`APS5_VIDEOOUT_TELEMETRY_DIR`) and shows a live FPS chart, average, 1% low and sample count in
-  the panel, including the last run after the game exits. NovaPS5 reads only the FPS lines, and
-  explains a stable 60/30 FPS plateau instead of offering a fake unlock.
-- **Shader cache** — keep or disable the shader/pipeline cache (`ANYPS5_NO_SHADER_CACHE`), and clear
-  it if a driver update leaves stale pipelines.
+| Setting | What it does | AnyPS5 variable |
+| --- | --- | --- |
+| Upscaling, sharpness | AMD FSR 1.0 | `ANYPS5_UPSCALE`, `ANYPS5_FSR_SHARPNESS` |
+| Window | Windowed, borderless or fullscreen | `ANYPS5_WINDOW_MODE`, `ANYPS5_FULLSCREEN` |
+| VSync | How frames are shown | `ANYPS5_PRESENT_MODE` |
+| FPS limit | Highest frame rate | `ANYPS5_FPS_LIMIT` |
+| FPS counter | Overlay in a corner | `ANYPS5_OVERLAY`, `ANYPS5_OVERLAY_POS` |
+| Graphics card | Which GPU to use | `ANYPS5_GPU` |
+| Game language | Console language the game sees | `ANYPS5_LANGUAGE` |
+| Mute in background | Silent when another window is in front | `ANYPS5_MUTE_ON_FOCUS_LOSS` |
+| Shader cache | Keep, turn off or clear | `ANYPS5_NO_SHADER_CACHE` |
+| GPU / driver timing | More overlay detail, slower | `APS5_PROFILE_GPU`, `APS5_PROFILE_DRAW` |
 
-#### Why some games stop at ~60 FPS
+**FSR** only has an effect when the game draws fewer pixels than its window has. A game that already renders in 4K
+looks the same on a 1080p screen with FSR on or off.
 
-AnyPS5 has two vblank/flip clocks: **59.94 Hz** by default and **119.88 Hz** when a title asks for
-its high-frame-rate output mode. The runtime only lets a title ask when both conditions hold:
+**DLSS is not available.** AnyPS5 does not support it, so NovaPS5 has no switch for it.
 
-1. the display showing the game is running at **120 Hz or faster**, and
-2. the title's `app0/sce_sys/param.json` sets **`attribute3` bit `0x40`**, the 120 Hz output flag.
+#### Why some games stop at 60 FPS
 
-If either condition is missing, flips stay paced at 59.94 Hz in every present mode. A game can also
-hold 60 or 30 FPS on its own (quality/performance mode, internal cap), even on the 120 Hz path.
-NovaPS5 reads the display refresh and the game's `attribute3` flag and shows the reason in the
-Graphics & launch panel and the session monitor. It does not patch game metadata or force the
-119.88 Hz clock: either would bypass a limit the title itself declares and is not a safe "FPS
-unlock".
+A game can only go above 60 FPS when the display runs at 120 Hz or more **and** the game has a 120 Hz mode
+(`attribute3` bit `0x40` in its `param.json`). Games can also limit themselves. The game's Overview page shows its
+frame rate and names the reason when it can.
 
-AnyPS5 0.1.3 renders at the resolution the game chooses and does not expose a render-resolution
-override, FSR, DLSS, a quality preset, a startup window mode, or a refresh-rate override. NovaPS5
-does not fake those controls: use the game's own display/quality menu for resolution and upscaling,
-change the refresh rate in Windows display settings, and press **F11** in-game for AnyPS5's
-borderless desktop fullscreen. A 120 Hz-or-faster display lets the runtime use its 119.88 Hz output
-path, but the game must also advertise 120 Hz output and still decides its own frame rate.
+#### When a game closes right after it starts
 
-Only fetch archives you have the right to use — dumps of games you own.
+NovaPS5 shows the reason and keeps the game's output in `%APPDATA%\com.novaps5.app\logs`. Not every PS5 game
+runs: that depends on what AnyPS5 supports, and a newer AnyPS5 version may help. Update it in Settings, then use
+**Compatibility ▸ Reinstall**.
 
-#### Why a game can crash right after it starts
-
-Some titles walk the trophy list by calling `sceNpTrophy2GetTrophyInfo` for 0, 1, 2, … and stop when
-the runtime reports the invalid trophy id. On the console that call returns `0x8055390A`
-(`SCE_NP_TROPHY2_ERROR_INVALID_TROPHY_ID`). AnyPS5 0.1.3 instead throws an uncaught
-`std::invalid_argument` when the id is not in the title's `app0/sce_sys/trophy2/trophyNN.ucp`
-package, which aborts the guest process with `0xC0000409` in `ucrtbase.dll` within the first second.
-
-The **Compatibility** panel offers **Compatibility placeholders**: NovaPS5 renames the `.ucp`
-package to `.ucp.disabled` (the file is kept on disk) and the runtime's own fallback answers every
-trophy request with placeholder data and success, so the game runs. Trophy names, descriptions and
-the platinum rule are unavailable until you switch back to **Game's package**. New installs that hit
-this abort during the post-install launch test are retried once with the package hidden, and the
-mode is saved with the game.
+Some games ask for a trophy their own data does not define, which AnyPS5 treats as a fatal error. **Compatibility ▸
+Trophies ▸ Placeholders** hides the game's trophy file (it is renamed, not deleted) so AnyPS5 answers with
+placeholders. NovaPS5 does this by itself when the test after an install fails for that reason.
 
 ## Credits
 
 | Project | Author | What it does here | License |
 | --- | --- | --- | --- |
 | [**AnyPS5**](https://github.com/boykopovar/AnyPS5) | [@boykopovar](https://github.com/boykopovar) | **The conversion engine.** SELF/fSELF unwrapping, ELF relinking, runtime libraries, and the update feed NovaPS5 pulls the runtime from. | GPL-2.0 |
-| [Tauri](https://tauri.app/) | Tauri contributors | Current desktop shell (migration in progress) | Apache-2.0 / MIT |
-| [Electron](https://www.electronjs.org/) | OpenJS Foundation | Legacy backend being ported | MIT |
+| [Tauri](https://tauri.app/) | Tauri contributors | Desktop shell | Apache-2.0 / MIT |
 | [React](https://react.dev/), [Vite](https://vite.dev/), [Tailwind CSS](https://tailwindcss.com/), [Radix UI](https://www.radix-ui.com/), [lucide](https://lucide.dev/) | their authors | User interface | MIT / ISC |
-| [electron-updater](https://www.electron.build/auto-update) | electron-builder | In-app updates | MIT |
 | [CPython](https://www.python.org/) | Python Software Foundation | Runs AnyPS5's unwrap script inside the app | PSF-2.0 |
 
 NovaPS5's own contribution — the library UI, the import/validate/install pipeline, the compatibility
-preflight, the launch-test verdict, the updater and the packaging — is by **Nova Crafted**.
+preflight, the launch-test verdict, the update check and the packaging — is by **Nova Crafted**.
 
 ## License
 
@@ -247,13 +218,9 @@ If you fork NovaPS5 or ship a build, keep the license, keep the credits above, a
 | Path | Purpose |
 | --- | --- |
 | `src-tauri` | Tauri app shell, Rust commands, permissions, and bundle configuration |
-| `src/main` | Legacy Electron implementation retained as a porting reference |
-| `src/main/pipeline` | Legacy conversion pipeline (`dump`, `compat`, `install`, `verify`, `relink`, `elf`) |
-| `src/main/store` | Legacy games catalog, persistence, and download/install implementation |
-| `src/preload` | Legacy Electron `contextBridge` types and API |
 | `src/renderer` | React UI (library, games catalog, detail, settings, install dialog, bootstrap) |
-| `src/shared` | Types shared across processes |
-| `scripts` | Runtime/python setup, icon generation, dist wrapper, AnyPS5's `unwrap_self.py` |
+| `src/shared` | Types shared between the UI and the Tauri bridge |
+| `scripts` | Runtime/python setup, icon generation, AnyPS5's `unwrap_self.py` |
 | `public` | Brand assets (`icon.png`, `logo.png`, `favicon.ico`) |
 | `build` | Installer/exe icon + the icon generator script |
 | `docs` | Release notes and the self-hosted catalog format |
@@ -263,9 +230,7 @@ If you fork NovaPS5 or ship a build, keep the license, keep the credits above, a
 
 - Use dumps of games you own. NovaPS5 is a local converter — the Games catalog only reads metadata
   from the PlayStation Store; installs come from archives or dumps you supply.
-- Closing the window keeps NovaPS5 running in the tray (click the tray icon to bring it back); quit
-  from the tray menu or with `Ctrl+Q`.
-- Text is selectable everywhere it is useful (paths, verdicts, release notes) — `Ctrl+C`, right-click →
+- Text is selectable everywhere it is useful (paths, errors) — `Ctrl+C`, right-click →
   Copy, or `Ctrl+A`.
 - The conversion runtime (relinker + libraries) comes from the
   [AnyPS5 releases](https://github.com/boykopovar/AnyPS5/releases) and can be updated from Settings.

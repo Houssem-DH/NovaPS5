@@ -2,16 +2,16 @@ import { useState } from 'react'
 import { Gamepad2, Plus, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useLibrary } from '@/store/useLibrary'
-import { cn } from '@/lib/utils'
+import { cn, messageOf } from '@/lib/utils'
 
 export function EmptyState() {
-  const { setInstallOpen, scan } = useLibrary()
+  const { openInstall, scan, setLaunchError } = useLibrary()
   const [scanning, setScanning] = useState(false)
   const [logoOk, setLogoOk] = useState(true)
 
   const runScan = async (): Promise<void> => {
     setScanning(true)
-    await scan()
+    await scan().catch((error) => setLaunchError(messageOf(error)))
     setScanning(false)
   }
 
@@ -33,12 +33,11 @@ export function EmptyState() {
 
       <h2 className="text-xl font-semibold tracking-tight">Your library is empty</h2>
       <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-        Install a PS5 game from a dump you own — the app unwraps it, converts it with the AnyPS5 relinker, sets it up to
-        play, then verifies it launches. Already have games on disk? Scan for them.
+        Install a PS5 game from a dump you own. NovaPS5 converts it for Windows and starts it once to check that it works.
       </p>
 
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-        <Button size="lg" onClick={() => setInstallOpen(true)}>
+        <Button size="lg" onClick={() => openInstall()}>
           <Plus className="h-4 w-4" /> Install your first game
         </Button>
         <Button size="lg" variant="outline" onClick={runScan} disabled={scanning}>
