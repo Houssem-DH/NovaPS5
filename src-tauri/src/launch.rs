@@ -11,12 +11,14 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 
-use crate::{chrono_millis, command, library};
+use crate::{activity, chrono_millis, command, library, saves, system};
 
 /// A non-zero exit this soon after launch means the game never really started.
 const STARTUP_WINDOW: Duration = Duration::from_secs(20);
 /// How long the post-install test watches a game before calling it working.
 const PROBE_TIME: Duration = Duration::from_secs(10);
+/// How long a game may take to close by itself before it is ended.
+const CLOSE_TIME: Duration = Duration::from_secs(6);
 
 fn sessions() -> MutexGuard<'static, HashMap<String, Value>> {
     static SESSIONS: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
@@ -116,8 +118,26 @@ fn environment(graphics: &Value) -> Vec<(&'static str, String)> {
     if on("muteInBackground") {
         env.push(("ANYPS5_MUTE_ON_FOCUS_LOSS", "1".into()));
     }
+    if graphics["aspect"] == "stretch" {
+        env.push(("ANYPS5_ASPECT", "stretch".into()));
+    }
+    match graphics["outputResolution"].as_str() {
+        Some("1080p") => env.push(("APS5_OUTPUT_RESOLUTION", "1920x1080".into())),
+        Some("2160p") => env.push(("APS5_OUTPUT_RESOLUTION", "3840x2160".into())),
+        _ => {}
+    }
+    // 100 is the runtime's own default for both, so only a lower value is worth sending.
+    for (key, name) in [("volume", "ANYPS5_VOLUME"), ("rumble", "ANYPS5_RUMBLE")] {
+        if let Some(percent) = graphics[key].as_u64().filter(|percent| *percent < 100) {
+            env.push((name, percent.to_string()));
+        }
+    }
+    if on("padStatus") {
+        env.push(("ANYPS5_PAD_STATUS", "1".into()));
+    }
     if on("overlay") {
-        env.push(("ANYPS5_OVERLAY", "1".into()));
+        let page = if on("overlayDetailed") { "2" } else { "1" };
+        env.push(("ANYPS5_OVERLAY", page.into()));
         env.push((
             "ANYPS5_OVERLAY_POS",
             one_of("overlayPosition", &["tl", "tr", "bl", "br"]).unwrap_or_else(|| "tl".into()),
@@ -135,6 +155,11 @@ fn environment(graphics: &Value) -> Vec<(&'static str, String)> {
     env
 }
 
+/// Written by the runtime next to the game when a run ends.
+const REPORT: &str = "anyps5-report.json";
+/// How much of the end of a log the app shows.
+const LOG_TAIL: u64 = 64 * 1024;
+
 struct Running {
     _claim: Claim,
     child: Child,
@@ -143,10 +168,14 @@ struct Running {
     telemetry: Option<PathBuf>,
 }
 
-fn create_log(app: &tauri::AppHandle, id: &str) -> Option<(PathBuf, fs::File)> {
+fn log_path(app: &tauri::AppHandle, id: &str) -> Option<PathBuf> {
     let dir = app.path().app_data_dir().ok()?.join("logs");
-    fs::create_dir_all(&dir).ok()?;
-    let path = dir.join(format!("{id}.log"));
+    Some(dir.join(format!("{id}.log")))
+}
+
+fn create_log(app: &tauri::AppHandle, id: &str) -> Option<(PathBuf, fs::File)> {
+    let path = log_path(app, id)?;
+    fs::create_dir_all(path.parent()?).ok()?;
     let file = fs::File::create(&path).ok()?;
     Some((path, file))
 }
@@ -172,6 +201,9 @@ fn start(app: &tauri::AppHandle, game: &Value) -> Result<Running, String> {
     let dir = library::folder(game)?;
     // Files may have been replaced since the mode was chosen; the saved mode is what counts.
     set_trophy_mode(&dir, game["compatibility"]["trophyData"] == "placeholders")?;
+
+    // A run that crashes writes no report, and the one before it must not be taken for it.
+    let _ = fs::remove_file(dir.join(REPORT));
 
     let graphics = &game["graphics"];
     let mut child = command(exe);
@@ -204,7 +236,8 @@ fn start(app: &tauri::AppHandle, game: &Value) -> Result<Running, String> {
 }
 
 /// Publish the session and follow the process until it ends.
-fn track(app: &tauri::AppHandle, id: &str, mut running: Running) {
+fn track(app: &tauri::AppHandle, game: &Value, mut running: Running) {
+    let id = game["id"].as_str().unwrap_or("");
     let started_at = chrono_millis() as u64;
     sessions().insert(
         id.to_owned(),
@@ -216,7 +249,7 @@ fn track(app: &tauri::AppHandle, id: &str, mut running: Running) {
     );
     let _ = library::update_game(id, |game| game["lastPlayedAt"] = json!(started_at));
     let _ = app.emit("library:changed", ());
-    let (app, id) = (app.clone(), id.to_owned());
+    let (app, id, game) = (app.clone(), id.to_owned(), game.clone());
     std::thread::spawn(move || {
         let mut saved = 0;
         let mut saved_next = 60;
@@ -226,12 +259,29 @@ fn track(app: &tauri::AppHandle, id: &str, mut running: Running) {
                 game["playTimeSeconds"] = json!(total + played.as_secs() - saved);
             });
             saved = played.as_secs();
+            let name = game["name"].as_str().unwrap_or(&id);
+            let _ = activity::record(&id, name, started_at, saved);
         };
+        let stopping = || sessions().get(&id).is_some_and(|session| session["stopping"] == true);
+        let mut asked: Option<Instant> = None;
         let status = loop {
             match running.child.try_wait() {
                 Ok(None) => std::thread::sleep(Duration::from_millis(500)),
                 Ok(Some(status)) => break Some(status),
                 Err(_) => break None,
+            }
+            match asked {
+                None if stopping() => {
+                    asked = Some(Instant::now());
+                    // Closing its window lets the runtime finish writing and save its report.
+                    if !system::close_windows(running.child.id()) {
+                        let _ = running.child.kill();
+                    }
+                }
+                Some(since) if since.elapsed() > CLOSE_TIME => {
+                    let _ = running.child.kill();
+                }
+                _ => {}
             }
             // Saved as it goes: NovaPS5 may be closed before the game is.
             if running.started.elapsed().as_secs() >= saved_next {
@@ -242,14 +292,19 @@ fn track(app: &tauri::AppHandle, id: &str, mut running: Running) {
         let played = running.started.elapsed();
         save_time(played);
         let log = running.log.take();
+        // Before the claim is released, so nothing is writing the saves.
+        let backup = saves::back_up(&game, true);
         drop(running);
         if let Some(session) = sessions().get_mut(&id) {
             session["active"] = json!(false);
             session["endedAt"] = json!(chrono_millis() as u64);
         }
         let _ = app.emit("library:changed", ());
+        if let Err(error) = backup {
+            let _ = app.emit("game:failed", error);
+        }
         if let Some(status) = status {
-            if !status.success() && played < STARTUP_WINDOW {
+            if asked.is_none() && !status.success() && played < STARTUP_WINDOW {
                 let reason = explain_exit(status, log.as_deref());
                 let log = log
                     .map(|path| format!(" Log: {}", path.display()))
@@ -264,8 +319,23 @@ fn track(app: &tauri::AppHandle, id: &str, mut running: Running) {
 }
 
 pub fn launch(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
-    let running = start(app, &library::find(id)?)?;
-    track(app, id, running);
+    let game = library::find(id)?;
+    let running = start(app, &game)?;
+    track(app, &game, running);
+    Ok(())
+}
+
+/// Ask a running game to close. The thread following it does the work.
+pub fn stop(id: &str) -> Result<(), String> {
+    let mut all = sessions();
+    match all.get_mut(id).filter(|session| session["active"] == true) {
+        Some(session) => session["stopping"] = json!(true),
+        None => {
+            return Err(
+                "NovaPS5 did not start this game since it was opened. Close it from the game's own window.".into(),
+            )
+        }
+    }
     Ok(())
 }
 
@@ -301,7 +371,7 @@ pub fn probe(app: &tauri::AppHandle, game: &Value) -> Probe {
             Err(error) => return failed(error.to_string()),
         }
     }
-    track(app, game["id"].as_str().unwrap_or(""), running);
+    track(app, game, running);
     Probe::Works
 }
 
@@ -404,6 +474,37 @@ pub fn set_trophy_mode(install: &Path, placeholders: bool) -> Result<bool, Strin
         changed = true;
     }
     Ok(changed)
+}
+
+/// What the last run left behind: the runtime's report and the end of the game's output.
+pub fn diagnostics(app: &tauri::AppHandle, game: &Value) -> Result<Value, String> {
+    let report = crate::read_json(&library::folder(game)?.join(REPORT), Value::Null);
+    let log = log_path(app, game["id"].as_str().unwrap_or("")).filter(|path| path.is_file());
+    let (text, truncated) = log.as_deref().map(log_tail).unwrap_or_default();
+    Ok(json!({
+        "report": if report["format"] == "anyps5-report" && report["version"] == 1 { report } else { Value::Null },
+        "log": text, "logTruncated": truncated, "logPath": log,
+    }))
+}
+
+/// The last lines of a log, and whether earlier ones were left out. Logs can reach gigabytes.
+fn log_tail(path: &Path) -> (String, bool) {
+    use std::io::{Read, Seek, SeekFrom};
+    let read = || -> std::io::Result<(Vec<u8>, bool)> {
+        let mut file = fs::File::open(path)?;
+        let skipped = file.metadata()?.len().saturating_sub(LOG_TAIL);
+        file.seek(SeekFrom::Start(skipped))?;
+        let mut bytes = Vec::new();
+        file.take(LOG_TAIL).read_to_end(&mut bytes)?;
+        if skipped > 0 {
+            let line = bytes.iter().position(|&b| b == b'\n').map_or(0, |end| end + 1);
+            bytes.drain(..line);
+        }
+        Ok((bytes, skipped > 0))
+    };
+    read()
+        .map(|(bytes, cut)| (String::from_utf8_lossy(&bytes).into_owned(), cut))
+        .unwrap_or_default()
 }
 
 /// Current or most recent run of a game, with its newest FPS samples.
@@ -513,6 +614,39 @@ mod tests {
             get(json!({"fpsLimit": 30}), "ANYPS5_FPS_LIMIT").as_deref(),
             Some("30")
         );
+    }
+
+    #[test]
+    fn only_changed_picture_and_sound_settings_are_sent() {
+        let defaults = json!({"aspect": "keep", "outputResolution": "auto", "volume": 100,
+            "rumble": 100, "padStatus": false, "overlay": false, "overlayDetailed": true});
+        assert_eq!(environment(&defaults).len(), 1);
+        let changed = json!({"aspect": "stretch", "outputResolution": "1080p", "volume": 0,
+            "rumble": 40, "padStatus": true, "overlay": true, "overlayDetailed": true});
+        for (name, value) in [
+            ("ANYPS5_ASPECT", "stretch"),
+            ("APS5_OUTPUT_RESOLUTION", "1920x1080"),
+            ("ANYPS5_VOLUME", "0"),
+            ("ANYPS5_RUMBLE", "40"),
+            ("ANYPS5_PAD_STATUS", "1"),
+            ("ANYPS5_OVERLAY", "2"),
+        ] {
+            assert_eq!(get(changed.clone(), name).as_deref(), Some(value), "{name}");
+        }
+        let bad = json!({"aspect": "wide", "outputResolution": "8k", "volume": -1, "rumble": "x"});
+        assert_eq!(environment(&bad).len(), 1);
+    }
+
+    #[test]
+    fn long_logs_are_cut_at_a_line() {
+        let path = std::env::temp_dir().join(format!("novaps5-tail-{}.log", std::process::id()));
+        fs::write(&path, "short\n").unwrap();
+        assert_eq!(log_tail(&path), ("short\n".to_string(), false));
+        fs::write(&path, "0123456789\n".repeat(10_000)).unwrap();
+        let (text, cut) = log_tail(&path);
+        let _ = fs::remove_file(&path);
+        assert!(cut && text.len() as u64 <= LOG_TAIL);
+        assert!(text.starts_with("0123456789\n") && text.ends_with("0123456789\n"));
     }
 
     #[test]

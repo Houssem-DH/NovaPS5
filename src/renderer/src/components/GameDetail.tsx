@@ -1,22 +1,40 @@
 import { useState } from 'react'
 import * as Tabs from '@radix-ui/react-tabs'
-import { AlertTriangle, ArrowLeft, Check, FolderOpen, Gamepad2, Pencil, Play, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, Gamepad2, MoreHorizontal, Pencil, Star } from 'lucide-react'
 import type { Game } from '@shared/types'
 import { useLibrary } from '@/store/useLibrary'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { formatBytes, playTime, timeAgo } from '@/lib/format'
-import { messageOf } from '@/lib/utils'
+import { cn, messageOf } from '@/lib/utils'
 import { GameGraphicsSettings } from './GameGraphics'
 import { GameCompatibilitySettings } from './GameCompatibility'
+import { GameControlsSettings } from './GameControls'
+import { GameDiagnostics } from './GameDiagnostics'
+import { GameNotes } from './GameNotes'
+import { GameSaves } from './GameSaves'
+import { GameScreenshots } from './GameScreenshots'
+import { GameTrophies, TrophySummary, useTrophies } from './GameTrophies'
+import { PlayButton } from './PlayButton'
 import { SessionMetrics } from './SessionMetrics'
+
+const TABS = [
+  ['overview', 'Overview'],
+  ['trophies', 'Trophies'],
+  ['graphics', 'Graphics'],
+  ['controls', 'Sound and controls'],
+  ['screenshots', 'Screenshots'],
+  ['saves', 'Saves'],
+  ['compatibility', 'Compatibility'],
+  ['lastrun', 'Last run']
+]
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-1 truncate text-sm font-medium" title={value}>
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="mt-1 truncate text-lg font-semibold" title={value}>
         {value}
       </dd>
     </div>
@@ -30,7 +48,7 @@ function Title({ game }: { game: Game }) {
 
   if (draft === null) {
     return (
-      <h1 className="group flex items-center gap-2 text-3xl font-semibold tracking-tight text-white">
+      <h1 className="group flex items-center gap-2 text-4xl font-bold leading-tight tracking-tight text-white">
         <span className="min-w-0 break-words">{game.name}</span>
         <button
           aria-label="Rename game"
@@ -76,7 +94,9 @@ function Title({ game }: { game: Game }) {
 }
 
 export function GameDetail({ game }: { game: Game }) {
-  const { select, launch, setLaunchError, askRemove } = useLibrary()
+  const { select, setDetails, setLaunchError, openMenu } = useLibrary()
+  const { trophies, error: trophyError } = useTrophies(game)
+  const [tab, setTab] = useState('overview')
   const cover = window.api.artUrl(game, game.cover)
   const hero = window.api.artUrl(game, game.hero) ?? cover
   const problem =
@@ -88,18 +108,22 @@ export function GameDetail({ game }: { game: Game }) {
 
   return (
     <div>
-      <header className="relative -mx-8 -mt-8 overflow-hidden px-8 pb-7 pt-6">
-        {hero && (
-          <img src={hero} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover object-[50%_25%] [mask-image:linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]" />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[hsl(240_8%_4%)] via-[hsl(240_8%_4%/0.8)] to-[hsl(240_8%_4%/0.35)]" />
+      <header className="relative">
+        <div className="absolute inset-0 overflow-hidden">
+          {hero ? (
+            <img src={hero} alt="" draggable={false} className="h-full w-full object-cover object-[50%_25%]" />
+          ) : (
+            <div className="cover-fallback h-full w-full" />
+          )}
+          <div className="art-fade absolute inset-0" />
+        </div>
 
-        <div className="relative">
+        <div className="page relative pb-8 pt-6">
           <Button variant="ghost" size="sm" onClick={() => select(null)} className="-ml-3 text-white">
             <ArrowLeft /> Library
           </Button>
-          <div className="mt-24 flex items-end gap-6">
-            <div className="h-36 w-36 shrink-0 overflow-hidden rounded-2xl border border-white/15 shadow-2xl shadow-black/50">
+          <div className="mt-28 flex items-end gap-7">
+            <div className="h-48 w-36 shrink-0 overflow-hidden rounded-xl ring-1 ring-white/20">
               {cover ? (
                 <img src={cover} alt="" draggable={false} className="h-full w-full object-cover" />
               ) : (
@@ -116,26 +140,37 @@ export function GameDetail({ game }: { game: Game }) {
                   <Badge variant="destructive">Needs attention</Badge>
                 ) : null}
                 {game.titleId && <Badge variant="secondary">{game.titleId}</Badge>}
+                {game.collections?.map((name) => (
+                  <Badge key={name} variant="secondary">
+                    {name}
+                  </Badge>
+                ))}
               </div>
               <Title key={game.id} game={game} />
               <div className="mt-4 flex flex-wrap gap-2.5">
+                <PlayButton game={game} />
                 <Button
                   size="lg"
-                  variant="play"
-                  disabled={game.status === 'error' || game.running}
-                  onClick={() => void launch(game.id)}
+                  variant="secondary"
+                  aria-pressed={!!game.favorite}
+                  onClick={() =>
+                    void setDetails(game.id, { favorite: !game.favorite }).catch((error) => setLaunchError(messageOf(error)))
+                  }
                 >
-                  <Play fill="currentColor" /> {game.running ? 'Running' : 'Play'}
+                  <Star className={cn(game.favorite && 'text-primary')} fill={game.favorite ? 'currentColor' : 'none'} />
+                  Favourite
                 </Button>
                 <Button
                   size="lg"
                   variant="secondary"
-                  onClick={() => window.api.openFolder(game.id).catch((error) => setLaunchError(messageOf(error)))}
+                  aria-label="More"
+                  className="px-4"
+                  onClick={(event) => {
+                    const { left, bottom } = event.currentTarget.getBoundingClientRect()
+                    openMenu({ id: game.id, x: left, y: bottom + 4 })
+                  }}
                 >
-                  <FolderOpen /> Open folder
-                </Button>
-                <Button size="lg" variant="secondary" disabled={game.running} onClick={() => askRemove(game.id)}>
-                  <Trash2 /> Remove
+                  <MoreHorizontal />
                 </Button>
               </div>
             </div>
@@ -143,45 +178,67 @@ export function GameDetail({ game }: { game: Game }) {
         </div>
       </header>
 
-      {problem && (
-        <p className="mb-6 flex items-start gap-2.5 break-words rounded-xl border border-amber-500/25 bg-amber-500/[0.07] p-4 text-sm text-amber-200">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span className="min-w-0">{problem}</span>
-        </p>
-      )}
+      <div className="page">
+        {problem && (
+          <div className="mb-7 flex flex-wrap items-center gap-3 rounded-xl bg-amber-500/10 px-5 py-4 text-sm text-amber-200">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <p className="min-w-0 flex-1 basis-64 break-words">{problem}</p>
+            {game.status !== 'error' && (
+              <Button size="sm" variant="secondary" onClick={() => setTab('lastrun')}>
+                See what happened
+              </Button>
+            )}
+          </div>
+        )}
 
-      <Tabs.Root defaultValue="overview">
-        <Tabs.List className="mb-6 flex gap-6 border-b border-border/60">
-          {[
-            ['overview', 'Overview'],
-            ['graphics', 'Graphics'],
-            ['compatibility', 'Compatibility']
-          ].map(([value, label]) => (
-            <Tabs.Trigger
-              key={value}
-              value={value}
-              className="-mb-px border-b-2 border-transparent pb-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground data-[state=active]:border-primary data-[state=active]:text-foreground"
-            >
-              {label}
-            </Tabs.Trigger>
-          ))}
-        </Tabs.List>
-        <Tabs.Content value="overview" className="space-y-5">
-          <dl className="panel grid grid-cols-2 gap-5 p-5 lg:grid-cols-4">
-            <Fact label="Played" value={playTime(game.playTimeSeconds)} />
-            <Fact label="Last played" value={timeAgo(game.lastPlayedAt)} />
-            <Fact label="Size" value={formatBytes(game.sizeBytes)} />
-            <Fact label="Installed" value={timeAgo(game.installedAt)} />
-          </dl>
-          <SessionMetrics game={game} />
-        </Tabs.Content>
-        <Tabs.Content value="graphics">
-          <GameGraphicsSettings game={game} />
-        </Tabs.Content>
-        <Tabs.Content value="compatibility">
-          <GameCompatibilitySettings game={game} />
-        </Tabs.Content>
-      </Tabs.Root>
+        <Tabs.Root value={tab} onValueChange={setTab}>
+          <Tabs.List className="no-scrollbar mb-7 flex gap-3.5 overflow-x-auto xl:gap-6 border-b border-border/60">
+            {TABS.map(([value, label]) => (
+              <Tabs.Trigger
+                key={value}
+                value={value}
+                className="shrink-0 rounded-t focus-visible:ring-inset focus-visible:ring-offset-0 border-b-2 border-transparent pb-3 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground data-[state=active]:border-primary data-[state=active]:text-foreground"
+              >
+                {label}
+              </Tabs.Trigger>
+            ))}
+          </Tabs.List>
+          <Tabs.Content value="overview" className="space-y-5">
+            <dl className="panel grid grid-cols-2 gap-5 p-6 lg:grid-cols-4">
+              <Fact label="Played" value={playTime(game.playTimeSeconds)} />
+              <Fact label="Last played" value={timeAgo(game.lastPlayedAt)} />
+              <Fact label="Size" value={formatBytes(game.sizeBytes)} />
+              <Fact label="Installed" value={timeAgo(game.installedAt)} />
+            </dl>
+            <div className={cn('grid gap-5', !!trophies?.length && 'lg:grid-cols-2')}>
+              {!!trophies?.length && <TrophySummary trophies={trophies} onOpen={() => setTab('trophies')} />}
+              <GameNotes game={game} />
+            </div>
+            <SessionMetrics game={game} />
+          </Tabs.Content>
+          <Tabs.Content value="trophies">
+            <GameTrophies game={game} trophies={trophies} error={trophyError} />
+          </Tabs.Content>
+          <Tabs.Content value="saves">
+            <GameSaves game={game} />
+          </Tabs.Content>
+          <Tabs.Content value="graphics">
+            <GameGraphicsSettings game={game} />
+          </Tabs.Content>
+          <Tabs.Content value="controls">
+            <GameControlsSettings game={game} />
+          </Tabs.Content>
+          <Tabs.Content value="screenshots">
+            <GameScreenshots game={game} />
+          </Tabs.Content>
+          <Tabs.Content value="compatibility">
+            <GameCompatibilitySettings game={game} />
+          </Tabs.Content>
+          <Tabs.Content value="lastrun">
+            <GameDiagnostics game={game} />
+          </Tabs.Content>
+        </Tabs.Root>
+      </div>
     </div>
   )
 }

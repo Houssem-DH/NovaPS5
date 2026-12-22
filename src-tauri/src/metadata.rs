@@ -77,6 +77,14 @@ pub fn system_dir(root: &Path) -> PathBuf {
         .unwrap_or_else(|| root.join("sce_sys"))
 }
 
+/// Wide art of an installed game, relative to its folder.
+pub fn hero(install: &Path) -> Option<String> {
+    ["pic0.png", "pic1.png"]
+        .iter()
+        .map(|art| format!("app0/sce_sys/{art}"))
+        .find(|art| install.join(art).is_file())
+}
+
 /// Read the title metadata of a dump.
 pub fn read(root: &Path) -> Metadata {
     let sys = system_dir(root);

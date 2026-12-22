@@ -60,7 +60,7 @@ module.exports = {
       },
       fontFamily: {
         sans: [
-          'Inter',
+          '"Manrope Variable"',
           'ui-sans-serif',
           'system-ui',
           '-apple-system',

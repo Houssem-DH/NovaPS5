@@ -1,7 +1,7 @@
 {
   "name": "novaps5",
   "productName": "NovaPS5",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "runtimeVersion": "1.0.0",
   "description": "A desktop library, converter and launcher for PS5 game dumps by Nova Crafted, built on the AnyPS5 conversion engine.",
   "author": "Nova Crafted",
@@ -24,9 +24,7 @@
     "dist:dir": "npm run setup:python && tauri build --target x86_64-pc-windows-gnu --no-bundle"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.0.0",
-    "@tauri-apps/plugin-dialog": "^2.0.0",
-    "@tauri-apps/plugin-opener": "^2.0.0",
+    "@fontsource-variable/manrope": "^5.3.2",
     "@radix-ui/react-dialog": "^1.1.1",
     "@radix-ui/react-dropdown-menu": "^2.1.1",
     "@radix-ui/react-progress": "^1.1.0",
@@ -35,9 +33,11 @@
     "@radix-ui/react-slot": "^1.1.0",
     "@radix-ui/react-tabs": "^1.1.0",
     "@radix-ui/react-tooltip": "^1.1.2",
+    "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-dialog": "^2.0.0",
+    "@tauri-apps/plugin-opener": "^2.0.0",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
-    "framer-motion": "^11.3.0",
     "lucide-react": "^0.417.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -45,12 +45,12 @@
     "zustand": "^4.5.4"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
     "@types/node": "^22.1.0",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
     "autoprefixer": "^10.4.19",
-    "@tauri-apps/cli": "^2.0.0",
     "postcss": "^8.4.40",
     "tailwindcss": "^3.4.7",
     "tailwindcss-animate": "^1.0.7",

@@ -24,7 +24,7 @@ import { formatBytes } from '@/lib/format'
 import { messageOf } from '@/lib/utils'
 
 export function InstallDialog() {
-  const { installOpen, installSource, installReplaces, closeInstall, installing, setInstalling, games, select, setView } =
+  const { installOpen, installSource, installReplaces, closeInstall, installing, setInstalling, games, select, setView, setInstallName } =
     useLibrary()
 
   const [source, setSource] = useState<string | null>(null)
@@ -47,7 +47,7 @@ export function InstallDialog() {
 
   const handleOpenChange = (open: boolean): void => {
     if (open) return
-    // An install keeps running in the background; the sidebar shows its progress.
+    // An install keeps running in the background; the Downloads page shows its progress.
     if (!running) reset()
     closeInstall()
   }
@@ -79,6 +79,7 @@ export function InstallDialog() {
   const start = async (): Promise<void> => {
     if (!source) return
     setStarting(true)
+    setInstallName(name?.trim() || detect?.name || 'New game')
     try {
       await window.api.install({ sourcePath: source, name: name?.trim() || undefined, gameId: installReplaces ?? undefined })
     } catch (error) {
@@ -252,10 +253,10 @@ export function InstallDialog() {
                   <span
                     className={
                       !detect.compatible
-                        ? 'rounded-full border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-300'
+                        ? 'rounded-full border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-xs font-medium text-red-300'
                         : readyWithNotes
-                          ? 'rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300'
-                          : 'rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300'
+                          ? 'rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-300'
+                          : 'rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-300'
                     }
                   >
                     {!detect.compatible

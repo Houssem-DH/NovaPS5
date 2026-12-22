@@ -68,7 +68,7 @@ function StepRow({ step }: { step: BootstrapStep }) {
         {isActive && step.id === 'download' && (
           <div className="mt-2 h-1 overflow-hidden rounded-full bg-secondary">
             <div
-              className="gradient-play h-full rounded-full transition-[width] duration-300"
+              className="h-full bg-primary rounded-full transition-[width] duration-300"
               style={{ width: `${Math.max(4, step.percent ?? 0)}%` }}
             />
           </div>
@@ -127,10 +127,10 @@ export function BootstrapScreen({ onDone }: { onDone: (result: BootstrapResult) 
   }, [attempt])
 
   return (
-    <div className="app-bg drag-region flex h-screen items-center justify-center overflow-hidden bg-background">
+    <div className="drag-region flex h-screen items-center justify-center overflow-hidden bg-background">
       <div className="w-full max-w-md px-8">
         <div className="mb-9 flex flex-col items-center text-center">
-          <img src="logo.png" alt="NovaPS5" className="brand-glow h-auto w-56 select-none" />
+          <img src="logo.png" alt="NovaPS5" className="h-auto w-56 select-none" />
           <p className="mt-3 text-sm text-muted-foreground">
             {error ? 'Runtime setup needs attention' : 'Preparing the conversion runtime…'}
           </p>

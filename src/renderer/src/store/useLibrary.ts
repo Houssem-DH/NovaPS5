@@ -3,6 +3,7 @@ import type {
   AppInfo,
   Game,
   GameCompatibility,
+  GameDetails,
   GameGraphics,
   InstallProgress,
   LibraryScanResult,
@@ -10,7 +11,7 @@ import type {
 } from '@shared/types'
 import { messageOf } from '@/lib/utils'
 
-export type View = 'library' | 'store' | 'settings'
+export type View = 'library' | 'store' | 'activity' | 'downloads' | 'settings'
 
 interface LibraryState {
   games: Game[]
@@ -26,6 +27,17 @@ interface LibraryState {
   installReplaces: string | null
   /** Game waiting for the user to confirm its removal. */
   removingId: string | null
+  /** Name of the dump being installed; the backend only reports it at the end. */
+  installName: string | null
+  /** Text typed in the library's search box. */
+  query: string
+  /** Game waiting for the user to confirm closing it. */
+  stoppingId: string | null
+  /** Game whose new collection is being named. */
+  collectingId: string | null
+  /** Right-click menu of a game, at a point in the window. */
+  menu: { id: string; x: number; y: number } | null
+  bigPicture: boolean
   /** False until the runtime bootstrap checklist finishes successfully. */
   bootstrapped: boolean
   update: UpdateState
@@ -44,6 +56,14 @@ interface LibraryState {
   setLaunchError: (message: string | null) => void
   launch: (id: string) => Promise<void>
   askRemove: (id: string | null) => void
+  askStop: (id: string | null) => void
+  stop: (id: string) => Promise<void>
+  askCollection: (id: string | null) => void
+  setDetails: (id: string, patch: GameDetails) => Promise<void>
+  openMenu: (menu: LibraryState['menu']) => void
+  setQuery: (query: string) => void
+  setInstallName: (name: string) => void
+  setBigPicture: (on: boolean) => void
   remove: (id: string) => Promise<void>
   rename: (id: string, name: string) => Promise<void>
   setGraphics: (id: string, patch: Partial<GameGraphics>) => Promise<void>
@@ -68,6 +88,12 @@ export const useLibrary = create<LibraryState>((set) => {
     installSource: null,
     installReplaces: null,
     removingId: null,
+    installName: null,
+    query: '',
+    stoppingId: null,
+    collectingId: null,
+    menu: null,
+    bigPicture: false,
     bootstrapped: false,
     update: { status: 'idle' },
     launchError: null,
@@ -110,6 +136,24 @@ export const useLibrary = create<LibraryState>((set) => {
       }
     },
     askRemove: (removingId) => set({ removingId }),
+    askStop: (stoppingId) => set({ stoppingId }),
+    stop: async (id) => {
+      set({ stoppingId: null })
+      try {
+        await window.api.stop(id)
+      } catch (error) {
+        set({ launchError: messageOf(error) })
+      }
+    },
+    askCollection: (collectingId) => set({ collectingId }),
+    setDetails: async (id, patch) => replace(await window.api.setDetails(id, patch)),
+    openMenu: (menu) => set({ menu }),
+    setQuery: (query) => set({ query }),
+    setInstallName: (installName) => set({ installName }),
+    setBigPicture: (bigPicture) => {
+      set({ bigPicture })
+      window.api.setFullscreen(bigPicture).catch((error) => set({ launchError: messageOf(error) }))
+    },
     remove: async (id) => {
       await window.api.remove(id)
       set((state) => ({

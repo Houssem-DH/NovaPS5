@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { CheckCircle2, FolderOpen, Loader2, Package, RefreshCw, ShieldCheck, Sparkles, Terminal, Wrench, XCircle } from 'lucide-react'
+import { CheckCircle2, Cpu, FolderOpen, HardDrive, Loader2, MemoryStick, Monitor, Package, RefreshCw, ShieldCheck, Sparkles, Terminal, Wrench, XCircle } from 'lucide-react'
 import { useLibrary } from '@/store/useLibrary'
 import { Button } from '@/components/ui/button'
 import { UpdateButton } from '@/components/UpdateButton'
+import type { SystemSpecs } from '@shared/types'
+import { formatBytes } from '@/lib/format'
 import { cn, messageOf } from '@/lib/utils'
 
 function Section({
@@ -16,12 +18,12 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <section className="mb-8">
+    <section className="mb-10">
       <div className="mb-3">
-        <h2 className="section-label">{title}</h2>
-        {description && <p className="mt-1 text-xs text-muted-foreground">{description}</p>}
+        <h2 className="text-base font-semibold">{title}</h2>
+        {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       </div>
-      <div className="space-y-2.5">{children}</div>
+      <div className="space-y-3">{children}</div>
     </section>
   )
 }
@@ -57,7 +59,7 @@ function Row({
               <XCircle className="h-4 w-4 text-red-400" />
             ))}
         </div>
-        <div className="mt-1 break-all text-xs text-muted-foreground">{value}</div>
+        <div className="mt-1 break-words text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{value}</div>
       </div>
       {action && <div className="shrink-0 self-center">{action}</div>}
     </div>
@@ -68,7 +70,7 @@ function Pill({ tone, children }: { tone: 'ok' | 'warn'; children: ReactNode }) 
   return (
     <span
       className={cn(
-        'rounded-full border px-2 py-0.5 text-[11px] font-medium',
+        'rounded-full border px-2 py-0.5 text-xs font-medium',
         tone === 'ok' && 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
         tone === 'warn' && 'border-amber-500/30 bg-amber-500/10 text-amber-300'
       )}
@@ -78,8 +80,44 @@ function Pill({ tone, children }: { tone: 'ok' | 'warn'; children: ReactNode }) 
   )
 }
 
+/** Whether converted games can run on this PC. Only the processor can rule them out for certain. */
+function ThisPc({ specs }: { specs: SystemSpecs }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Row
+        icon={Cpu}
+        label="Processor"
+        value={
+          specs.cpuMissing.length > 0
+            ? `${specs.cpu} lacks ${specs.cpuMissing.join(', ')}. Converted games cannot run without it.`
+            : `${specs.cpu || 'Unknown'}. Has every instruction PS5 games use.`
+        }
+        ok={specs.cpuMissing.length === 0}
+      />
+      <Row
+        icon={Monitor}
+        label="Graphics"
+        value={specs.gpus.join(', ') || 'No graphics card was found.'}
+        ok={specs.gpus.length > 0}
+      />
+      <Row
+        icon={MemoryStick}
+        label="Memory"
+        value={specs.memoryBytes ? formatBytes(specs.memoryBytes) : 'Unknown'}
+      />
+      <Row
+        icon={HardDrive}
+        label="Free space for games"
+        value={specs.freeBytes === null ? 'Unknown' : formatBytes(specs.freeBytes)}
+      />
+    </div>
+  )
+}
+
 export function SettingsView() {
   const { appInfo, refreshInfo, load } = useLibrary()
+  const [specs, setSpecs] = useState<SystemSpecs | null>(null)
+  const [specsError, setSpecsError] = useState<string | null>(null)
   const [updating, setUpdating] = useState(false)
   const [moving, setMoving] = useState(false)
   const [runtimeMsg, setRuntimeMsg] = useState<string | null>(null)
@@ -87,6 +125,7 @@ export function SettingsView() {
 
   useEffect(() => {
     void refreshInfo()
+    window.api.system().then(setSpecs, (caught) => setSpecsError(messageOf(caught)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -131,27 +170,35 @@ export function SettingsView() {
 
   const pythonOk = !!appInfo?.pythonPath
   const toolsOk = !!appInfo?.relinkerPresent && !!appInfo?.libsPresent
-  const allOk = pythonOk && toolsOk
+  const partsOk = pythonOk && toolsOk
+  const cpuOk = !specs?.cpuMissing.length
+  const allOk = partsOk && cpuOk
 
   return (
-    <div className="max-w-3xl">
-      <h1 className="mb-7 text-2xl font-semibold tracking-tight">Settings</h1>
+    <div className="mx-auto max-w-4xl px-10 pt-10">
+      <h1 className="mb-7 text-3xl font-bold tracking-tight">Settings</h1>
 
       <div
         className={cn(
-          'mb-8 flex items-center gap-3 rounded-2xl border p-4 text-sm',
+          'mb-10 flex items-center gap-3 rounded-2xl p-5 text-sm font-medium',
           allOk
-            ? 'border-emerald-500/25 bg-emerald-500/[0.07] text-emerald-200'
-            : 'border-amber-500/25 bg-amber-500/[0.07] text-amber-200'
+            ? 'bg-emerald-500/10 text-emerald-200'
+            : 'bg-amber-500/10 text-amber-200'
         )}
       >
         {allOk ? <ShieldCheck className="h-5 w-5 shrink-0" /> : <XCircle className="h-5 w-5 shrink-0" />}
         <span>
           {allOk
             ? 'Everything is ready. You can install and play games.'
-            : 'Something is missing. Games cannot be installed until it is fixed below.'}
+            : partsOk
+              ? 'This PC cannot run converted games. Its processor is too old for them.'
+              : 'Something is missing. Games cannot be installed until it is fixed below.'}
         </span>
       </div>
+
+      <Section title="This PC">
+        {specs ? <ThisPc specs={specs} /> : specsError && <p className="text-sm text-red-300">{specsError}</p>}
+      </Section>
 
       <Section title="Game engine" description="AnyPS5 converts and runs the games. NovaPS5 looks for a new version each time it starts.">
         <Row
@@ -199,7 +246,7 @@ export function SettingsView() {
         </p>
       </Section>
 
-      {!allOk && (
+      {!partsOk && (
         <Section title="Missing parts">
           {!toolsOk && (
             <Row icon={Wrench} label="AnyPS5" value="Not complete. Use the Install button above." ok={false} />
@@ -220,7 +267,7 @@ export function SettingsView() {
       </Section>
 
       <Section title="About">
-        <div className="panel space-y-3 p-4 text-xs leading-relaxed text-muted-foreground">
+        <div className="panel space-y-3 p-5 text-sm leading-relaxed text-muted-foreground">
           <p>
             NovaPS5 is made by <span className="text-foreground">Nova Crafted</span>. Games are converted on this PC and
             nothing is uploaded.
@@ -239,7 +286,7 @@ export function SettingsView() {
             by <span className="text-foreground">boykopovar</span> converts and runs the
             games. Please support that project.
           </p>
-          <p className="text-[11px] text-muted-foreground/80">
+          <p className="text-muted-foreground">
             NovaPS5 v{appInfo?.appVersion ?? '…'} · GPL-2.0-or-later · includes AnyPS5 (GPL-2.0)
           </p>
         </div>

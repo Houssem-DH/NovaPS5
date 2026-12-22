@@ -139,7 +139,7 @@ function Sparkline({ session }: { session: GameSession }) {
   const fps = session.samples.map((sample) => sample.fps)
   if (fps.length < 2) {
     return (
-      <div className="flex h-[72px] items-center justify-center rounded-lg border border-border/50 bg-background/40 text-[11px] text-muted-foreground">
+      <div className="flex h-[72px] items-center justify-center rounded-lg border border-border/50 bg-background/40 text-xs text-muted-foreground">
         Waiting for more frames…
       </div>
     )
@@ -194,13 +194,13 @@ function Sparkline({ session }: { session: GameSession }) {
           points={points}
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.8"
+          vectorEffect="non-scaling-stroke" strokeWidth="1.8"
           strokeLinejoin="round"
           strokeLinecap="round"
         />
       </svg>
       {guide !== null ? (
-        <div className="mt-1 text-right text-[9px] leading-none text-muted-foreground/70">
+        <div className="mt-1 text-right text-xs leading-none text-muted-foreground/70">
           dashed line: 60 FPS
         </div>
       ) : null}
@@ -210,11 +210,11 @@ function Sparkline({ session }: { session: GameSession }) {
 
 function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
-    <div className="rounded-lg border border-border/50 bg-secondary/20 px-2.5 py-2">
-      <div className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{label}</div>
+    <div className="rounded-xl bg-secondary/60 px-4 py-3">
+      <div className="text-xs text-muted-foreground">{label}</div>
       <div
         className={cn(
-          'mt-0.5 font-mono text-sm font-semibold tabular-nums',
+          'mt-0.5 text-xl font-semibold tabular-nums',
           accent ? 'text-emerald-300' : 'text-foreground/90'
         )}
       >
@@ -272,7 +272,7 @@ export function SessionMetrics({ game }: { game: Game }) {
   const live = session?.active === true
 
   return (
-    <section className="panel p-5">
+    <section className="panel p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Activity className="h-4 w-4 text-muted-foreground" />
@@ -282,20 +282,20 @@ export function SessionMetrics({ game }: { game: Game }) {
         </div>
         <div className="flex items-center gap-2">
           {!telemetryEnabled ? (
-            <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
               Monitoring off
             </span>
           ) : live ? (
-            <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+            <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
               Live
             </span>
           ) : hasSamples ? (
-            <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
               Last session
             </span>
           ) : (
-            <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-muted-foreground">
               Waiting
             </span>
           )}
@@ -303,7 +303,7 @@ export function SessionMetrics({ game }: { game: Game }) {
       </div>
 
       {!telemetryEnabled ? (
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-border/50 bg-background/40 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
+        <div className="mt-3 flex items-start gap-2 rounded-lg border border-border/50 bg-background/40 p-2.5 text-xs leading-relaxed text-muted-foreground">
           <Gauge className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>FPS history is off for this game. Turn it on under Graphics, Advanced.</span>
         </div>
@@ -312,7 +312,7 @@ export function SessionMetrics({ game }: { game: Game }) {
           <span className="min-w-0 flex-1">{error}</span>
         </div>
       ) : live && !hasSamples ? (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5 text-[11px] text-muted-foreground">
+        <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5 text-xs text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           The game is running. Waiting for its first frames…
         </div>
@@ -327,7 +327,7 @@ export function SessionMetrics({ game }: { game: Game }) {
           {verdict ? (
             <div
               className={cn(
-                'mt-2 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed',
+                'mt-2 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs leading-relaxed',
                 verdict.tone === 'good' && 'border-emerald-500/25 bg-emerald-500/[0.06]',
                 verdict.tone === 'warn' && 'border-amber-500/25 bg-amber-500/[0.06]',
                 verdict.tone === 'info' && 'border-sky-500/20 bg-sky-500/[0.06]'
@@ -349,7 +349,7 @@ export function SessionMetrics({ game }: { game: Game }) {
           <div className="mt-2">
             <Sparkline session={session} />
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-muted-foreground">
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span>
               Min <span className="font-mono text-foreground/80">{showRate(stats?.minimum ?? 0)}</span>
             </span>
@@ -365,12 +365,12 @@ export function SessionMetrics({ game }: { game: Game }) {
           </div>
         </>
       ) : session?.startedAt && !session.telemetry ? (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5 text-[11px] text-muted-foreground">
+        <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5 text-xs text-muted-foreground">
           <Gauge className="h-3.5 w-3.5" />
           The last session was not recorded.
         </div>
       ) : (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5 text-[11px] text-muted-foreground">
+        <div className="mt-3 flex items-center gap-2 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5 text-xs text-muted-foreground">
           <Play className="h-3.5 w-3.5" />
           Play the game to see its frame rate here.
         </div>

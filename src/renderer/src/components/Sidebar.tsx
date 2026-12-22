@@ -1,94 +1,83 @@
 import type { LucideIcon } from 'lucide-react'
-import { Library, Settings, Plus, Gamepad2, Loader2 } from 'lucide-react'
+import { AlertTriangle, ChartColumn, Compass, Download, LayoutGrid, Plus, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useLibrary } from '@/store/useLibrary'
-import { useStore } from '@/store/useStore'
-import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/progress'
+import type { View } from '@/store/useLibrary'
+import { useActiveJobs } from './DownloadsView'
 
-function NavItem({
-  icon: Icon,
-  label,
-  active,
-  onClick,
-  badge
-}: {
-  icon: LucideIcon
-  label: string
-  active: boolean
-  onClick: () => void
-  badge?: number
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200',
-        active
-          ? 'bg-primary/10 text-primary shadow-[inset_0_1px_0_0_hsl(var(--primary)/0.15)]'
-          : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
-      )}
-    >
-      <span
-        className={cn(
-          'absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-primary transition-opacity duration-200',
-          active ? 'opacity-100' : 'opacity-0'
-        )}
-      />
-      <Icon className={cn('h-4 w-4 transition-transform duration-200', !active && 'group-hover:scale-105')} />
-      {label}
-      {badge ? (
-        <span className="ml-auto rounded-full bg-secondary px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
-          {badge}
-        </span>
-      ) : null}
-    </button>
-  )
-}
+const PAGES: { view: View; label: string; icon: LucideIcon }[] = [
+  { view: 'library', label: 'Library', icon: LayoutGrid },
+  { view: 'store', label: 'Catalog', icon: Compass },
+  { view: 'activity', label: 'Activity', icon: ChartColumn },
+  { view: 'downloads', label: 'Downloads', icon: Download },
+  { view: 'settings', label: 'Settings', icon: Settings }
+]
+
+const ITEM = 'flex w-full flex-col items-center gap-1.5 rounded-xl py-3 text-xs font-medium transition-colors'
 
 export function Sidebar() {
   const { view, setView, openInstall, appInfo, installing } = useLibrary()
-  const storeCount = useStore((state) => state.entries.length)
   const toolsReady = !!appInfo && appInfo.relinkerPresent && appInfo.libsPresent && !!appInfo.pythonPath
+  const jobs = useActiveJobs()
+  const percent = installing?.status === 'running' ? installing.percent : null
 
   return (
-    <aside className="relative flex w-56 shrink-0 flex-col border-r border-border/60 bg-card/40">
-      <nav className="flex flex-1 flex-col gap-1 p-3 pt-4">
-        <NavItem icon={Library} label="Library" active={view === 'library'} onClick={() => setView('library')} />
-        <NavItem
-          icon={Gamepad2}
-          label="Games"
-          active={view === 'store'}
-          onClick={() => setView('store')}
-          badge={storeCount}
-        />
-        <NavItem icon={Settings} label="Settings" active={view === 'settings'} onClick={() => setView('settings')} />
+    <aside className="flex w-24 shrink-0 flex-col items-center justify-between px-2.5 pb-4 pt-2">
+      <nav className="w-full space-y-1.5" aria-label="Main">
+        {PAGES.map(({ view: page, label, icon: Icon }) => (
+          <button
+            key={page}
+            aria-current={view === page ? 'page' : undefined}
+            aria-label={page === 'downloads' && jobs > 0 ? `Downloads, ${jobs} in progress` : undefined}
+            onClick={() => setView(page)}
+            className={cn(
+              ITEM,
+              view === page ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-card hover:text-foreground'
+            )}
+          >
+            <span className="relative">
+              <Icon className={cn('h-5 w-5', view === page && 'text-primary')} />
+              {page === 'downloads' && jobs > 0 && (
+                <span className="absolute -right-3 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-bold text-primary-foreground">
+                  {jobs}
+                </span>
+              )}
+            </span>
+            {label}
+          </button>
+        ))}
       </nav>
 
-      <div className="space-y-3 border-t border-border/60 p-3">
-        {installing?.status === 'running' ? (
-          <button
-            onClick={() => openInstall()}
-            className="w-full rounded-xl border border-border/60 bg-secondary/60 p-3 text-left transition-colors hover:bg-accent"
-          >
-            <span className="flex items-center gap-2 text-xs font-medium">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> Installing… {installing.percent}%
-            </span>
-            <Progress value={installing.percent} className="mt-2.5 h-1.5" />
-          </button>
-        ) : (
-          <Button size="lg" className="w-full rounded-xl" onClick={() => openInstall()}>
-            <Plus className="h-4 w-4" /> Install game
-          </Button>
-        )}
+      <div className="w-full space-y-1.5">
         {appInfo && !toolsReady && (
-          <button
-            onClick={() => setView('settings')}
-            className="flex w-full items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/[0.07] px-3 py-2 text-xs text-amber-200"
-          >
-            Setup needed
+          <button onClick={() => setView('settings')} className={cn(ITEM, 'text-amber-200 hover:bg-card')}>
+            <AlertTriangle className="h-5 w-5" /> Setup
           </button>
         )}
+        <button
+          onClick={() => openInstall()}
+          aria-label={percent === null ? 'Install a game' : `Installing, ${percent}%`}
+          className={cn(ITEM, 'text-foreground hover:bg-card')}
+        >
+          <span
+            className="flex h-12 w-12 items-center justify-center rounded-full p-[3px]"
+            style={{
+              background:
+                percent === null
+                  ? 'hsl(var(--primary))'
+                  : `conic-gradient(hsl(var(--primary)) ${percent}%, hsl(var(--accent)) 0)`
+            }}
+          >
+            {percent === null ? (
+              <Plus className="h-6 w-6 text-primary-foreground" />
+            ) : (
+              <span className="flex h-full w-full items-center justify-center rounded-full bg-background text-xs font-semibold tabular-nums">
+                {percent}%
+              </span>
+            )}
+          </span>
+          {percent === null ? 'Install' : 'Installing'}
+        </button>
       </div>
     </aside>
   )

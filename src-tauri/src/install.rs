@@ -30,8 +30,17 @@ pub struct ImportRequest {
 }
 
 pub const ARCHIVES: [&str; 7] = ["zip", "rar", "7z", "tar", "tgz", "gz", "xz"];
+/// Where the runtime saves the pictures taken with F12.
+pub const SCREENSHOTS: &str = "anyps5-screenshots";
 /// What a game writes next to its executable. Reinstalling must carry it over.
-const PLAYER_DATA: [&str; 4] = ["_sd", "data", "download0", "anyps5-input.ini"];
+const PLAYER_DATA: [&str; 6] = [
+    "_sd",
+    "_trophy",
+    "data",
+    "download0",
+    "anyps5-input.ini",
+    SCREENSHOTS,
+];
 
 /// One install at a time: they share the disk, the converter and the choice of folder names.
 static INSTALLING: Mutex<()> = Mutex::new(());
@@ -689,10 +698,7 @@ pub fn install(
         .map(|art| app0.join("sce_sys").join(art))
         .find(|art| art.is_file())
         .is_some_and(|art| fs::copy(art, stage.join("cover.png")).is_ok());
-    let hero = ["pic0.png", "pic1.png"]
-        .iter()
-        .find(|art| app0.join("sce_sys").join(art).is_file())
-        .map(|art| format!("app0/sce_sys/{art}"));
+    let hero = metadata::hero(&stage);
     // Measured before the shared libraries are linked in: they take no space of their own.
     let size = dir_size(&stage);
     link_tree(&tools.libs, &stage.join("libs"))?;
@@ -715,6 +721,10 @@ pub fn install(
                 "compatibility",
                 "lastPlayedAt",
                 "playTimeSeconds",
+                "favorite",
+                "hidden",
+                "collections",
+                "notes",
             ] {
                 if !old[key].is_null() {
                     game[key] = old[key].clone();
@@ -831,6 +841,11 @@ mod tests {
         let (stage, target) = (root.join(".staging-g"), root.join("g"));
         fs::create_dir_all(target.join("_sd/SAVEDATA00")).unwrap();
         fs::write(target.join("_sd/SAVEDATA00/save"), "progress").unwrap();
+        fs::create_dir_all(target.join(SCREENSHOTS)).unwrap();
+        fs::write(target.join(SCREENSHOTS).join("a.png"), "shot").unwrap();
+        fs::write(target.join("anyps5-input.ini"), "Cross = KEY:X").unwrap();
+        fs::create_dir_all(target.join("_trophy")).unwrap();
+        fs::write(target.join("_trophy/1_0.txt"), "3 63").unwrap();
         fs::write(target.join("old.exe"), "old").unwrap();
         fs::create_dir_all(&stage).unwrap();
         fs::write(stage.join("new.exe"), "new").unwrap();
@@ -840,6 +855,9 @@ mod tests {
             fs::read_to_string(target.join("_sd/SAVEDATA00/save")).unwrap(),
             "progress"
         );
+        assert!(target.join(SCREENSHOTS).join("a.png").is_file());
+        assert!(target.join("anyps5-input.ini").is_file());
+        assert!(target.join("_trophy/1_0.txt").is_file());
         assert!(target.join("new.exe").is_file() && !target.join("old.exe").exists());
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
 

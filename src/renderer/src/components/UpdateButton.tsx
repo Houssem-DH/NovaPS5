@@ -26,7 +26,7 @@ export function UpdateButton() {
           : void checkUpdates()
       }
       className={cn(
-        'flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-border/60 bg-card px-2.5 text-[11px] font-medium transition-colors hover:bg-accent',
+        'flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors hover:bg-accent',
         look.tone
       )}
     >

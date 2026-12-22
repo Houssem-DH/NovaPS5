@@ -54,14 +54,44 @@ run it and follow the steps.
 - **Tells you about updates.** NovaPS5 checks GitHub when it starts and links to the new installer. It never
   installs anything by itself.
 
+## Screenshots
+
+The games and art below are made up for the pictures.
+
+| Library | Game page |
+| --- | --- |
+| ![Library](docs/screenshots/library.png) | ![Game page](docs/screenshots/game.png) |
+| **Trophies** | **Activity** |
+| ![Trophies](docs/screenshots/trophies.png) | ![Activity](docs/screenshots/activity.png) |
+| **Graphics** | **Last run** |
+| ![Graphics settings](docs/screenshots/graphics.png) | ![Last run report](docs/screenshots/last-run.png) |
+
+**Big Picture**
+
+![Big Picture](docs/screenshots/big-picture.png)
+
 ## Features
 
 - **Handles untidy dumps.** Duplicate modules, both `sce_module/` and `sce_modules/`, modules in other
   folders, leftover `*.bak*` files and `.rar` / `.7z` archives are sorted out automatically. If one module
   cannot be converted it is left out instead of stopping the install.
-- **Reinstalling keeps your saves.** The new build is prepared next to the old one and swapped in at the
+- **Library list.** Favourites, your own collections, hidden games, search, and a right-click menu on every game.
+- **Trophies.** Read from the game's own files, with icons, progress and the date you earned each one.
+- **Activity.** Time played per day, recent sessions, most played games and newest trophies.
+- **Big Picture.** The library full screen, made for a controller. Press F11 or use the button in the title bar.
+- **Save backups.** Saves are copied each time you close a game and they have changed. Restore any copy in two clicks.
+- **Close a game** from NovaPS5. It is asked to close first, and ended only if it does not within a few seconds.
+- **Downloads.** Everything being downloaded or installed, on one page.
+- **Notes** for each game.
+- **Reinstalling keeps your saves and trophies.** The new build is prepared next to the old one and swapped in at the
   end, so a failed install changes nothing.
-- **FSR 1.0 upscaling**, window mode, FPS limit, VSync, FPS counter, language and graphics card, per game.
+- **FSR 1.0 upscaling**, window mode, FPS limit, VSync, FPS counter, language and graphics card, per game, with
+  presets for the best picture, fast response or a cool and quiet PC.
+- **Sound and controls.** Start volume, vibration strength, controller messages and the list of in-game keys.
+- **Screenshots.** Pictures taken with F12 show up on the game's page and survive a reinstall.
+- **Last run.** How far the game got, which system functions AnyPS5 is missing, and the log, ready to copy.
+- **Ctrl+K** jumps to any game or page.
+- **PC check.** Settings shows whether the processor has the instructions PS5 games need.
 - **Loader stand-in libraries are left alone.** `fakelib`-style folders ship fake copies of the console's
   system libraries for other loaders. They are skipped instead of converted: the runtime provides the
   real implementations, and relinking the stubs makes the generated entry point abort on imports the
@@ -132,6 +162,19 @@ validate → copy to staging → unwrap eboot (SELF → ELF) → unwrap modules 
 - Conversion is local: nothing is uploaded. The only downloads NovaPS5 performs are app/runtime
   updates and archives you explicitly point it at in the Games catalog (see below).
 
+## Where your data is kept
+
+In `<libraryRoot>`, which is `Documents/NovaPS5 Library` (or `Documents/PS5 Library` if that already exists):
+
+| File or folder | Contents |
+| --- | --- |
+| `library.json` | Installed games with their settings, favourites, collections and notes |
+| `activity.json` | When each game was played and for how long |
+| `save-backups/<game>/` | Copies of saved games. The 5 newest automatic ones are kept, yours until you delete them |
+| `store.json` | Catalog settings and saved catalog games |
+
+Removing a game deletes its saves but keeps its backups.
+
 ## Games catalog
 
 The **Games** tab browses the public PlayStation Store catalog for metadata — cover art, publisher,
@@ -159,11 +202,16 @@ starts:
 | --- | --- | --- |
 | Upscaling, sharpness | AMD FSR 1.0 | `ANYPS5_UPSCALE`, `ANYPS5_FSR_SHARPNESS` |
 | Window | Windowed, borderless or fullscreen | `ANYPS5_WINDOW_MODE`, `ANYPS5_FULLSCREEN` |
+| Picture shape | Keep black bars or fill the window | `ANYPS5_ASPECT` |
+| Reported resolution | Display class the game is told | `APS5_OUTPUT_RESOLUTION` |
 | VSync | How frames are shown | `ANYPS5_PRESENT_MODE` |
 | FPS limit | Highest frame rate | `ANYPS5_FPS_LIMIT` |
 | FPS counter | Overlay in a corner | `ANYPS5_OVERLAY`, `ANYPS5_OVERLAY_POS` |
 | Graphics card | Which GPU to use | `ANYPS5_GPU` |
 | Game language | Console language the game sees | `ANYPS5_LANGUAGE` |
+| Volume | Where the game starts | `ANYPS5_VOLUME` |
+| Vibration | Controller vibration strength | `ANYPS5_RUMBLE` |
+| Controller messages | Connection and battery panel | `ANYPS5_PAD_STATUS` |
 | Mute in background | Silent when another window is in front | `ANYPS5_MUTE_ON_FOCUS_LOSS` |
 | Shader cache | Keep, turn off or clear | `ANYPS5_NO_SHADER_CACHE` |
 | GPU / driver timing | More overlay detail, slower | `APS5_PROFILE_GPU`, `APS5_PROFILE_DRAW` |
@@ -171,7 +219,11 @@ starts:
 **FSR** only has an effect when the game draws fewer pixels than its window has. A game that already renders in 4K
 looks the same on a 1080p screen with FSR on or off.
 
-**DLSS is not available.** AnyPS5 does not support it, so NovaPS5 has no switch for it.
+**DLSS, FSR 2 to 4, XeSS and frame generation are not available.** They need motion and depth data from inside the
+game, and AnyPS5 only upscales the finished picture. Mods such as
+[OptiScaler](https://github.com/optiscaler/OptiScaler) and
+[dlssg-to-fsr3](https://github.com/Nukem9/dlssg-to-fsr3) replace an upscaler or frame generation the game already has
+on PC, and converted PS5 games have none.
 
 #### Why some games stop at 60 FPS
 
@@ -196,6 +248,7 @@ placeholders. NovaPS5 does this by itself when the test after an install fails f
 | [**AnyPS5**](https://github.com/boykopovar/AnyPS5) | [@boykopovar](https://github.com/boykopovar) | **The conversion engine.** SELF/fSELF unwrapping, ELF relinking, runtime libraries, and the update feed NovaPS5 pulls the runtime from. | GPL-2.0 |
 | [Tauri](https://tauri.app/) | Tauri contributors | Desktop shell | Apache-2.0 / MIT |
 | [React](https://react.dev/), [Vite](https://vite.dev/), [Tailwind CSS](https://tailwindcss.com/), [Radix UI](https://www.radix-ui.com/), [lucide](https://lucide.dev/) | their authors | User interface | MIT / ISC |
+| [Manrope](https://github.com/sharanda/manrope) | Mikhail Sharanda | Typeface | OFL-1.1 |
 | [CPython](https://www.python.org/) | Python Software Foundation | Runs AnyPS5's unwrap script inside the app | PSF-2.0 |
 
 NovaPS5's own contribution — the library UI, the import/validate/install pipeline, the compatibility

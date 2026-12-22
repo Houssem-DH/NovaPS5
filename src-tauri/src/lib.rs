@@ -6,13 +6,16 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 
+mod activity;
 mod install;
 mod launch;
 mod library;
 mod metadata;
 mod modules;
+mod saves;
 mod store;
 mod system;
+mod trophies;
 
 use system::command;
 
@@ -199,6 +202,11 @@ fn app_gpus() -> Vec<String> {
 }
 
 #[tauri::command]
+fn app_system() -> Result<Value, String> {
+    Ok(system::specs(&library::games_dir()?))
+}
+
+#[tauri::command]
 async fn app_update_check() -> Result<Value, String> {
     blocking(|| {
         let current = env!("CARGO_PKG_VERSION");
@@ -241,6 +249,119 @@ async fn library_scan() -> Result<Value, String> {
 #[tauri::command]
 async fn game_launch(app: tauri::AppHandle, id: String) -> Result<(), String> {
     blocking(move || launch::launch(&app, &id)).await
+}
+
+#[tauri::command]
+fn game_stop(id: String) -> Result<(), String> {
+    launch::stop(&id)
+}
+
+/// How the player files a game. Only the fields that are sent change.
+#[derive(serde::Deserialize)]
+struct Details {
+    favorite: Option<bool>,
+    hidden: Option<bool>,
+    collections: Option<Vec<String>>,
+    notes: Option<String>,
+}
+
+#[tauri::command]
+fn game_set_details(id: String, patch: Details) -> Result<Value, String> {
+    let mut collections = patch.collections;
+    if let Some(names) = &mut collections {
+        for name in names.iter_mut() {
+            *name = name.trim().to_owned();
+        }
+        if names.iter().any(|name| name.is_empty() || name.chars().count() > 40) {
+            return Err("Enter a collection name of up to 40 characters.".into());
+        }
+        names.sort();
+        names.dedup();
+    }
+    if patch.notes.as_ref().is_some_and(|notes| notes.len() > 100_000) {
+        return Err("These notes are too long to save.".into());
+    }
+    library::update_game(&id, |game| {
+        if let Some(favorite) = patch.favorite {
+            game["favorite"] = json!(favorite);
+        }
+        if let Some(hidden) = patch.hidden {
+            game["hidden"] = json!(hidden);
+        }
+        if let Some(collections) = collections {
+            game["collections"] = json!(collections);
+        }
+        if let Some(notes) = patch.notes {
+            game["notes"] = json!(notes);
+        }
+    })
+}
+
+#[tauri::command]
+async fn game_trophies(id: String) -> Result<Vec<Value>, String> {
+    blocking(move || trophies::read(&library::find(&id)?)).await
+}
+
+/// Runs of every game, and how far the player is with the trophies of the installed ones.
+#[tauri::command]
+async fn activity_overview() -> Result<Value, String> {
+    blocking(|| {
+        let mut recent = Vec::new();
+        let mut progress = Vec::new();
+        for game in library::games()? {
+            // A game with a damaged trophy file must not hide the others.
+            let list = trophies::read(&game).unwrap_or_default();
+            if list.is_empty() {
+                continue;
+            }
+            let total = list.len();
+            let earned: Vec<Value> = list
+                .into_iter()
+                .filter(|trophy| trophy["unlockedAt"].is_u64())
+                .collect();
+            progress.push(json!({"gameId": game["id"], "total": total, "unlocked": earned.len()}));
+            recent.extend(
+                earned
+                    .into_iter()
+                    .map(|trophy| json!({"gameId": game["id"], "trophy": trophy})),
+            );
+        }
+        recent.sort_by_key(|one| std::cmp::Reverse(one["trophy"]["unlockedAt"].as_u64()));
+        recent.truncate(12);
+        Ok(json!({"sessions": activity::sessions()?, "trophies": progress, "recentTrophies": recent}))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn game_saves(id: String) -> Result<Value, String> {
+    blocking(move || saves::list(&library::find(&id)?)).await
+}
+
+/// False when there was nothing new to copy.
+#[tauri::command]
+async fn game_saves_back_up(id: String) -> Result<bool, String> {
+    blocking(move || {
+        let game = library::find(&id)?;
+        let _claim = launch::claim(&game)?;
+        saves::back_up(&game, false)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn game_saves_restore(id: String, name: String) -> Result<(), String> {
+    blocking(move || {
+        let game = library::find(&id)?;
+        let _claim = launch::claim(&game)?;
+        saves::restore(&game, &name)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn game_saves_delete(id: String, name: String) -> Result<(), String> {
+    blocking(move || saves::delete(&library::find(&id)?, &name)).await
 }
 
 #[tauri::command]
@@ -327,6 +448,39 @@ fn game_performance(id: String) -> Result<Value, String> {
 #[tauri::command]
 fn game_session(id: String) -> Value {
     launch::session(&id)
+}
+
+#[tauri::command]
+async fn game_diagnostics(app: tauri::AppHandle, id: String) -> Result<Value, String> {
+    blocking(move || launch::diagnostics(&app, &library::find(&id)?)).await
+}
+
+/// Screenshots the player took with F12, newest first.
+#[tauri::command]
+async fn game_screenshots(id: String) -> Result<Vec<Value>, String> {
+    blocking(move || {
+        let dir = library::folder(&library::find(&id)?)?.join(install::SCREENSHOTS);
+        let mut shots: Vec<(u64, Value)> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "png"))
+            .map(|entry| {
+                let taken = entry
+                    .metadata()
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |age| age.as_millis() as u64);
+                let name = entry.file_name().to_string_lossy().to_string();
+                let file = format!("{}/{name}", install::SCREENSHOTS);
+                (taken, json!({"file": file, "name": name, "takenAt": taken}))
+            })
+            .collect();
+        shots.sort_by_key(|(taken, _)| std::cmp::Reverse(*taken));
+        Ok(shots.into_iter().map(|(_, shot)| shot).collect())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -600,6 +754,10 @@ fn window_close(window: tauri::Window) -> Result<(), String> {
     window.close().map_err(|e| e.to_string())
 }
 #[tauri::command]
+fn window_set_fullscreen(window: tauri::Window, on: bool) -> Result<(), String> {
+    window.set_fullscreen(on).map_err(|e| e.to_string())
+}
+#[tauri::command]
 fn window_start_dragging(window: tauri::Window) -> Result<(), String> {
     window.start_dragging().map_err(|e| e.to_string())
 }
@@ -643,7 +801,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             allow_artwork(app.handle());
-            std::thread::spawn(|| {
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                if library::refresh_details() == Ok(true) {
+                    let _ = handle.emit("library:changed", ());
+                }
                 install::sweep_leftovers();
                 store::reset_interrupted();
             });
@@ -658,10 +820,19 @@ pub fn run() {
             app_info,
             app_displays,
             app_gpus,
+            app_system,
             app_update_check,
             library_list,
             library_scan,
             game_launch,
+            game_stop,
+            game_set_details,
+            game_trophies,
+            game_saves,
+            game_saves_back_up,
+            game_saves_restore,
+            game_saves_delete,
+            activity_overview,
             game_set_graphics,
             game_set_compatibility,
             game_rename,
@@ -669,6 +840,8 @@ pub fn run() {
             game_clear_shader_cache,
             game_performance,
             game_session,
+            game_diagnostics,
+            game_screenshots,
             game_trophy_package,
             game_remove,
             game_detect,
@@ -691,6 +864,7 @@ pub fn run() {
             window_minimize,
             window_toggle_maximize,
             window_close,
+            window_set_fullscreen,
             window_start_dragging,
         ])
         .run(tauri::generate_context!())

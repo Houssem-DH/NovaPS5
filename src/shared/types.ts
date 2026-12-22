@@ -14,6 +14,12 @@ export type Upscaler = 'off' | 'fsr'
 /** How the game window opens (ANYPS5_FULLSCREEN, ANYPS5_WINDOW_MODE). */
 export type WindowMode = 'windowed' | 'borderless' | 'fullscreen'
 
+/** Keep the game's shape with black bars, or fill the window (ANYPS5_ASPECT). */
+export type Aspect = 'keep' | 'stretch'
+
+/** Display class the game is told it has (APS5_OUTPUT_RESOLUTION). */
+export type OutputResolution = 'auto' | '1080p' | '2160p'
+
 /**
  * Per-game AnyPS5 runtime settings applied when NovaPS5 starts the game.
  * Only controls the runtime really has; launch.rs turns them into its
@@ -24,15 +30,25 @@ export interface GameGraphics {
   /** FSR sharpening, 0 (sharpest) to 2 (softest). */
   fsrSharpness: number
   windowMode: WindowMode
+  aspect: Aspect
+  outputResolution: OutputResolution
   /** Frames per second, 0 for no limit. */
   fpsLimit: number
   /** PS5 system language number (ANYPS5_LANGUAGE), null for the runtime's default. */
   language: number | null
   muteInBackground: boolean
+  /** Game volume, 0 to 100 (ANYPS5_VOLUME). */
+  volume: number
+  /** Controller vibration strength, 0 to 100 (ANYPS5_RUMBLE). */
+  rumble: number
+  /** Show a panel when a controller connects or its battery runs low (ANYPS5_PAD_STATUS). */
+  padStatus: boolean
   presentMode: PresentMode
   /** Part of a Vulkan device name, or null to let AnyPS5 choose. */
   gpu: string | null
   overlay: boolean
+  /** The overlay's second page, with far more numbers. */
+  overlayDetailed: boolean
   overlayPosition: OverlayPosition
   /** False sets ANYPS5_NO_SHADER_CACHE=1. */
   shaderCache: boolean
@@ -48,12 +64,18 @@ export const DEFAULT_GAME_GRAPHICS: GameGraphics = {
   upscaler: 'off',
   fsrSharpness: 0.2,
   windowMode: 'windowed',
+  aspect: 'keep',
+  outputResolution: 'auto',
   fpsLimit: 0,
   language: null,
   muteInBackground: false,
+  volume: 100,
+  rumble: 100,
+  padStatus: false,
   presentMode: 'fifo',
   gpu: null,
   overlay: false,
+  overlayDetailed: false,
   overlayPosition: 'tl',
   shaderCache: true,
   gpuProfile: false,
@@ -93,12 +115,21 @@ export function normalizeGameGraphics(value?: Partial<GameGraphics> | null): Gam
       value?.windowMode === 'borderless' || value?.windowMode === 'fullscreen'
         ? value.windowMode
         : 'windowed',
+    aspect: value?.aspect === 'stretch' ? 'stretch' : 'keep',
+    outputResolution:
+      value?.outputResolution === '1080p' || value?.outputResolution === '2160p'
+        ? value.outputResolution
+        : 'auto',
     fpsLimit: inRange(value?.fpsLimit, 0, 1000) ?? 0,
     language: inRange(value?.language, 0, 30),
     muteInBackground: value?.muteInBackground === true,
+    volume: Math.round(inRange(value?.volume, 0, 100) ?? 100),
+    rumble: Math.round(inRange(value?.rumble, 0, 100) ?? 100),
+    padStatus: value?.padStatus === true,
     presentMode,
     gpu: typeof value?.gpu === 'string' && value.gpu.trim() ? value.gpu.trim() : null,
     overlay: value?.overlay === true,
+    overlayDetailed: value?.overlayDetailed === true,
     overlayPosition,
     shaderCache: value?.shaderCache !== false,
     gpuProfile: value?.gpuProfile === true,
@@ -166,6 +197,65 @@ export interface Game {
   graphics?: GameGraphics
   /** Per-game workarounds for runtime behaviour that aborts a title. */
   compatibility?: GameCompatibility
+  favorite?: boolean
+  /** Left out of the library unless the player asks for hidden games. */
+  hidden?: boolean
+  collections?: string[]
+  notes?: string
+}
+
+/** How the player files a game. Only the fields that are sent change. */
+export type GameDetails = Pick<Game, 'favorite' | 'hidden' | 'collections' | 'notes'>
+
+export type TrophyGrade = 'platinum' | 'gold' | 'silver' | 'bronze'
+
+export interface Trophy {
+  /** Number of the trophy file it is from; ids are only unique within one. */
+  set: number
+  id: number
+  name: string
+  detail: string
+  grade: TrophyGrade
+  /** The game asks not to reveal it before it is earned. */
+  hidden: boolean
+  unlockedAt: number | null
+  /** For trophies that count towards a number. */
+  progress: { value: number; target: number } | null
+  /** Data URL. */
+  icon: string | null
+}
+
+/** One run of a game. The game may have been removed since. */
+export interface PlaySession {
+  gameId: string
+  name: string
+  startedAt: number
+  seconds: number
+}
+
+export interface ActivityOverview {
+  /** Oldest first. */
+  sessions: PlaySession[]
+  /** Installed games that have trophies. */
+  trophies: { gameId: string; total: number; unlocked: number }[]
+  /** Newest first. */
+  recentTrophies: { gameId: string; trophy: Trophy }[]
+}
+
+export interface SaveBackup {
+  name: string
+  createdAt: number
+  automatic: boolean
+  sizeBytes: number
+}
+
+export interface SavesInfo {
+  hasSaves: boolean
+  sizeBytes: number
+  /** Folder the backups are kept in. */
+  dir: string
+  /** Newest first. */
+  backups: SaveBackup[]
 }
 
 export interface ClearShaderCacheResult {
@@ -469,6 +559,49 @@ export interface GamePerformanceProfile {
   detail?: string
 }
 
+/** What decides whether converted games can run on this PC. */
+export interface SystemSpecs {
+  cpu: string
+  /** PS5 processor instructions this PC lacks; games refuse to start unless it is empty. */
+  cpuMissing: string[]
+  gpus: string[]
+  memoryBytes: number | null
+  /** Free space on the drive of the games folder. */
+  freeBytes: number | null
+}
+
+/** A picture taken with F12 while playing. */
+export interface Screenshot {
+  /** Relative to the game's install folder. */
+  file: string
+  name: string
+  takenAt: number
+}
+
+/** The parts NovaPS5 shows of AnyPS5's anyps5-report.json, version 1. */
+export interface RunReport {
+  anyps5?: { release?: string | null }
+  run?: {
+    seconds?: number | null
+    exit?: 'clean' | 'crash' | 'abort' | 'killed'
+    stage?: 'unknown' | 'loads' | 'starts' | 'first-draw' | 'presents'
+    framesPresented?: number | null
+    averageFps?: number | null
+  }
+  missing?: { functions?: { library: string; name: string; calls: number }[] }
+  shaders?: { compiled?: number | null; failed?: number | null; cacheHits?: number | null }
+  stop?: { kind?: string; message?: string | null }
+}
+
+export interface GameDiagnostics {
+  /** Null when the last run crashed, is still going, or never happened. */
+  report: RunReport | null
+  /** End of the game's own output. */
+  log: string
+  logTruncated: boolean
+  logPath: string | null
+}
+
 /** A host display; used for read-only refresh info. */
 export interface DisplayInfo {
   id: number
@@ -519,6 +652,19 @@ export interface LibraryApi {
   onInstallProgress: (callback: (progress: InstallProgress) => void) => () => void
   /** Rejects with a readable reason when the game cannot be started. */
   launch: (id: string) => Promise<void>
+  /** Ask a running game to close; it is ended if it does not. */
+  stop: (id: string) => Promise<void>
+  setDetails: (id: string, patch: GameDetails) => Promise<Game>
+  /** Every trophy, in the game's own order. Empty when the game has none. */
+  trophies: (id: string) => Promise<Trophy[]>
+  activity: () => Promise<ActivityOverview>
+  saves: (id: string) => Promise<SavesInfo>
+  /** False when nothing changed since the newest backup. */
+  backUpSaves: (id: string) => Promise<boolean>
+  /** Replaces the current saves, which are backed up first. */
+  restoreSaves: (id: string, name: string) => Promise<void>
+  deleteSaveBackup: (id: string, name: string) => Promise<void>
+  setFullscreen: (on: boolean) => Promise<void>
   /** Fires with a readable reason when a launched game dies while starting. */
   onGameFailed: (callback: (message: string) => void) => () => void
   rename: (id: string, name: string) => Promise<Game>
@@ -528,8 +674,13 @@ export interface LibraryApi {
   displays: () => Promise<DisplayInfo[]>
   /** Names of the graphics cards games can run on. */
   gpus: () => Promise<string[]>
+  system: () => Promise<SystemSpecs>
   /** Live metrics for a game's current or most recent run. */
   session: (id: string) => Promise<GameSession>
+  /** Report and log of the game's last run. */
+  diagnostics: (id: string) => Promise<GameDiagnostics>
+  /** Newest first. */
+  screenshots: (id: string) => Promise<Screenshot[]>
   /** The game's own 120 Hz output flag, read from its installed metadata. */
   performance: (id: string) => Promise<GamePerformanceProfile>
   /** Merge per-game AnyPS5 runtime settings and return the saved game. */

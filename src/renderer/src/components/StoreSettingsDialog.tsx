@@ -83,7 +83,7 @@ export function StoreSettingsDialog({
                 </option>
               ))}
             </select>
-            <span className="block text-[11px] text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               Availability and metadata come from this storefront.
             </span>
           </label>
@@ -96,7 +96,7 @@ export function StoreSettingsDialog({
               placeholder="https://my-server/games/catalog.json or C:\\Games\\catalog.json"
               spellCheck={false}
             />
-            <span className="block text-[11px] leading-relaxed text-muted-foreground">
+            <span className="block text-xs leading-relaxed text-muted-foreground">
               Optional. A JSON file listing dumps you already have, with a download URL this PC is
               allowed to fetch. Entries appear first in the catalog and can be downloaded and
               installed in one click. See docs/store-catalog.md.

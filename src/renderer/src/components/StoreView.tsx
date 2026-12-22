@@ -6,17 +6,17 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
-  Sparkles,
-  Gamepad2,
   WifiOff,
   X
 } from 'lucide-react'
 import type { StoreGame } from '@shared/types'
 import { useStore } from '@/store/useStore'
+import { POSTER_GRID } from './PosterCard'
 import { StoreGameCard } from './StoreGameCard'
 import { StoreSettingsDialog } from './StoreSettingsDialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Segmented } from '@/components/ui/controls'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
@@ -44,10 +44,10 @@ function yearOf(game: StoreGame): number | null {
 
 function GridSkeleton(): JSX.Element {
   return (
-    <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+    <div className={POSTER_GRID}>
       {Array.from({ length: 10 }).map((_, index) => (
         <div key={index} className="space-y-2">
-          <Skeleton className="aspect-[3/4] w-full rounded-2xl" />
+          <Skeleton className="aspect-[3/4] w-full rounded-xl" />
           <Skeleton className="h-3 w-3/4" />
           <Skeleton className="h-3 w-1/2" />
         </div>
@@ -69,56 +69,45 @@ function Featured({
   const year = yearOf(hero)
 
   return (
-    <section className="mb-8 overflow-hidden rounded-2xl border border-border/60 bg-card">
-      <div className="relative min-h-[280px]">
+    <section aria-label="Featured" className="mb-10 grid gap-4 lg:grid-cols-[1fr_20rem]">
+      <div className="relative flex min-h-[340px] flex-col justify-end overflow-hidden rounded-2xl p-8">
         {art ? (
           <img src={art} alt="" className="absolute inset-0 h-full w-full object-cover" />
         ) : (
           <div className="cover-fallback absolute inset-0" />
         )}
-        <div className="absolute inset-0 bg-gradient-to-r from-card via-card/85 to-card/10" />
-        <div className="absolute inset-0 bg-gradient-to-t from-card/90 via-transparent to-transparent" />
-
-        <div className="relative flex max-w-lg flex-col gap-3 p-6 sm:p-8">
-          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
-            <Sparkles className="h-3 w-3" /> Featured
-          </span>
-          <h2 className="text-3xl font-semibold tracking-tight">{hero.name}</h2>
-          <p className="text-sm text-muted-foreground">
+        <div className="art-fade absolute inset-0" />
+        <div className="relative max-w-xl">
+          <h2 className="text-balance text-4xl font-bold leading-tight tracking-tight text-white">{hero.name}</h2>
+          <p className="mt-2 text-sm text-white/80">
             {hero.publisher ?? 'PS5'}
-            {year ? ` · ${year}` : ''}
+            {year ? `, ${year}` : ''}
           </p>
-          <div className="mt-1 flex flex-wrap items-center gap-3">
-            <Button onClick={() => onOpen(hero)}>
-              <Compass /> View game
-            </Button>
-          </div>
+          <Button size="lg" variant="play" className="mt-5" onClick={() => onOpen(hero)}>
+            View game
+          </Button>
         </div>
       </div>
 
-      {rest.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3 border-t border-border/60 p-3 sm:grid-cols-4">
+      {rest.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-1">
           {rest.slice(0, 4).map((game) => (
             <button
               key={game.id}
               onClick={() => onOpen(game)}
-              className="group flex items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-accent/60"
+              className="flex items-center gap-3.5 rounded-xl p-2 text-left transition-colors hover:bg-card"
             >
-              <div className="h-14 w-11 shrink-0 overflow-hidden rounded-md border border-border/60 bg-secondary">
-                {game.coverUrl ? (
-                  <img src={game.coverUrl} alt="" className="h-full w-full object-cover" />
-                ) : null}
-              </div>
-              <div className="min-w-0">
-                <div className="truncate text-xs font-semibold">{game.name}</div>
-                <div className="truncate text-[11px] text-muted-foreground">
-                  {game.publisher ?? 'PS5'}
-                </div>
-              </div>
+              <span className="h-[68px] w-[52px] shrink-0 overflow-hidden rounded-md bg-secondary">
+                {game.coverUrl ? <img src={game.coverUrl} alt="" className="h-full w-full object-cover" /> : null}
+              </span>
+              <span className="min-w-0">
+                <span className="line-clamp-2 text-sm font-semibold">{game.name}</span>
+                <span className="mt-0.5 block truncate text-xs text-muted-foreground">{game.publisher ?? 'PS5'}</span>
+              </span>
             </button>
           ))}
         </div>
-      ) : null}
+      )}
     </section>
   )
 }
@@ -191,14 +180,12 @@ export function StoreView(): JSX.Element {
   const activeRegion = regions.find((entry) => entry.code === settings?.region)
 
   return (
-    <div>
+    <div className="page pt-10">
       <header className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-            <Gamepad2 className="h-5 w-5 text-primary" /> Games
-          </h1>
+          <h1 className="text-3xl font-bold tracking-tight">Catalog</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Browse the PS5 games catalog, build a library, and install from dumps you own.
+            Look up PS5 games, save the ones you own, and install them from your own copies.
           </p>
         </div>
 
@@ -211,7 +198,8 @@ export function StoreView(): JSX.Element {
               onKeyDown={(event) => {
                 if (event.key === 'Enter') submitSearch()
               }}
-              placeholder="Search PS5 games…"
+              aria-label="Search PS5 games"
+              placeholder="Search PS5 games"
               className="pl-9 pr-9"
               spellCheck={false}
             />
@@ -232,34 +220,16 @@ export function StoreView(): JSX.Element {
         </div>
       </header>
 
-      <div className="mb-6 flex w-fit items-center gap-1 rounded-xl border border-border/60 bg-secondary/30 p-1">
-        <button
-          onClick={() => setMode('discover')}
-          className={cn(
-            'inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-            mode === 'discover'
-              ? 'bg-primary/15 text-primary'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          <Compass className="h-4 w-4" /> Discover
-        </button>
-        <button
-          onClick={() => setMode('library')}
-          className={cn(
-            'inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors',
-            mode === 'library'
-              ? 'bg-primary/15 text-primary'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          <Library className="h-4 w-4" /> My library
-          {entries.length > 0 ? (
-            <span className="rounded-full bg-secondary px-1.5 text-[11px] tabular-nums">
-              {entries.length}
-            </span>
-          ) : null}
-        </button>
+      <div className="mb-8">
+        <Segmented
+          label="Catalog"
+          value={mode}
+          options={[
+            { value: 'discover', label: 'Discover' },
+            { value: 'library', label: entries.length ? `Saved ${entries.length}` : 'Saved' }
+          ]}
+          onChange={setMode}
+        />
       </div>
 
       {error ? (
@@ -292,9 +262,9 @@ export function StoreView(): JSX.Element {
             </Button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-            {entries.map((entry, index) => (
-              <StoreGameCard key={entry.game.id} game={entry.game} index={index} />
+          <div className={POSTER_GRID}>
+            {entries.map((entry) => (
+              <StoreGameCard key={entry.game.id} game={entry.game} />
             ))}
           </div>
         )
@@ -308,10 +278,10 @@ export function StoreView(): JSX.Element {
                 key={chip.key}
                 onClick={() => chooseGenre(chip.key)}
                 className={cn(
-                  'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  'rounded-lg px-3 py-1.5 text-[13px] font-medium transition-colors',
                   genre === chip.key
-                    ? 'border-primary/50 bg-primary/15 text-primary'
-                    : 'border-border/60 bg-secondary/30 text-muted-foreground hover:border-border hover:text-foreground'
+                    ? 'bg-foreground text-background'
+                    : 'text-muted-foreground hover:bg-card hover:text-foreground'
                 )}
               >
                 {chip.label}
@@ -319,7 +289,7 @@ export function StoreView(): JSX.Element {
             ))}
           </div>
 
-          <div className="mb-3 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+          <div className="mb-4 flex items-center justify-between gap-3 text-sm text-muted-foreground">
             <span className="truncate">
               {query
                 ? `Results for “${query}”`
@@ -327,7 +297,7 @@ export function StoreView(): JSX.Element {
                   ? GENRES.find((chip) => chip.key === genre)?.label ?? 'Games'
                   : 'New & recent PS5 releases'}
               {total > 0
-                ? ` · ${total.toLocaleString()} ${total === 1 ? 'game' : 'games'}`
+                ? `, ${total.toLocaleString()} ${total === 1 ? 'game' : 'games'}`
                 : ''}
             </span>
             {loading ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : null}
@@ -356,9 +326,9 @@ export function StoreView(): JSX.Element {
               </Button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-              {games.map((game, index) => (
-                <StoreGameCard key={game.id} game={game} index={index} />
+            <div className={POSTER_GRID}>
+              {games.map((game) => (
+                <StoreGameCard key={game.id} game={game} />
               ))}
             </div>
           )}

@@ -4,37 +4,40 @@
 
 @layer base {
   :root {
-    /* Near-black with a warm tint, paired with the copper from the logo. */
-    --background: 240 8% 3.4%;
+    /* Blue-black ink, so the logo's copper is the only warm thing on screen. */
+    --background: 228 16% 5%;
     --foreground: 30 12% 96%;
 
-    --card: 240 6% 6.6%;
+    --card: 228 14% 8%;
     --card-foreground: 30 12% 96%;
 
-    --popover: 240 7% 7.4%;
+    --popover: 228 14% 9.5%;
     --popover-foreground: 30 12% 96%;
 
-    /* Brand copper (≈ #C8792A, sampled from the logo). */
-    --primary: 31 60% 48%;
+    /* The lit side of the logo's copper. Dark text on it passes AA. */
+    --primary: 31 72% 55%;
     --primary-foreground: 30 45% 7%;
 
-    --secondary: 240 5% 11%;
+    --secondary: 228 11% 13%;
     --secondary-foreground: 30 12% 96%;
 
-    --muted: 240 5% 11%;
-    --muted-foreground: 240 6% 61%;
+    --muted: 228 11% 13%;
+    --muted-foreground: 226 9% 66%;
 
-    --accent: 240 5% 14.5%;
+    --accent: 228 11% 17%;
     --accent-foreground: 30 12% 96%;
 
     --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 240 5% 15%;
-    --input: 240 5% 16%;
-    --ring: 31 60% 52%;
+    --border: 228 10% 18%;
+    --input: 228 10% 22%;
+    --ring: 31 72% 60%;
 
-    --play: 31 60% 48%;
+    /* The copper one step darker, for bars on dark surfaces. */
+    --chart: 30 69% 45%;
+
+    --play: 31 72% 55%;
     --play-foreground: 30 45% 7%;
 
     --radius: 0.85rem;
@@ -52,7 +55,6 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: 'cv02', 'cv03', 'cv04';
     overflow: hidden;
     cursor: default;
   }
@@ -122,43 +124,40 @@
 @layer components {
   /* Surface used for cards, dialogs and grouped settings rows. */
   .panel {
-    @apply rounded-2xl border border-border/60 bg-card/80;
+    @apply rounded-2xl border border-border/60 bg-card;
   }
 
-  /* Muted section label above grouped content. */
-  .section-label {
-    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground;
+  /* Page margins, shared so full-width art can reach the window edge. */
+  .page {
+    @apply mx-auto w-full max-w-[1500px] px-10;
   }
 }
 
 @layer utilities {
-  /* Play button gradient — brand copper into warm highlight */
-  .gradient-play {
-    background-image: linear-gradient(135deg, hsl(31 60% 48%), hsl(38 78% 58%));
-  }
-
-  /* Hairline gradient used for separators / active accents */
-  .gradient-line {
-    background-image: linear-gradient(90deg, transparent, hsl(31 60% 48% / 0.55), transparent);
-  }
-
-  /* Ambient hero glow behind the top of the app */
-  .app-bg {
+  /* Darkens art towards the page so text on its left and bottom stays readable. */
+  .art-fade {
     background:
-      radial-gradient(1100px 560px at 78% -14%, hsl(31 60% 48% / 0.13), transparent 60%),
-      radial-gradient(880px 520px at -10% 108%, hsl(31 60% 48% / 0.07), transparent 55%),
-      linear-gradient(180deg, hsl(240 8% 4%), hsl(240 8% 3.2%));
+      linear-gradient(0deg, hsl(var(--background)) 0%, hsl(var(--background) / 0.6) 30%, transparent 66%),
+      linear-gradient(90deg, hsl(var(--background) / 0.85) 0%, hsl(var(--background) / 0.35) 42%, transparent 70%);
   }
 
-  /* Soft glow for the brand logo */
-  .brand-glow {
-    filter: drop-shadow(0 6px 22px hsl(31 60% 48% / 0.28));
-  }
-
-  /* Fallback tile when a game has no cover art */
+  /* Fallback when a game has no art */
   .cover-fallback {
     background:
-      linear-gradient(160deg, hsl(240 6% 12%), hsl(240 8% 8%)),
-      radial-gradient(60% 50% at 30% 20%, hsl(31 60% 48% / 0.24), transparent);
+      radial-gradient(70% 60% at 30% 15%, hsl(var(--primary) / 0.2), transparent),
+      linear-gradient(160deg, hsl(228 12% 15%), hsl(228 14% 8%));
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

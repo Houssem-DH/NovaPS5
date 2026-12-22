@@ -127,6 +127,50 @@ fn installed_exe(dir: &Path) -> Option<PathBuf> {
         })
 }
 
+/// Older versions named games after their executable and saved no wide art. Both are in the game's
+/// own files. Returns whether anything changed. A name the player chose is left alone.
+fn fill_details(game: &mut Value) -> bool {
+    let Ok(dir) = folder(game) else {
+        return false;
+    };
+    let mut changed = false;
+    if game["hero"].is_null() {
+        if let Some(hero) = crate::metadata::hero(&dir) {
+            game["hero"] = json!(hero);
+            changed = true;
+        }
+    }
+    let exe = game["exePath"].as_str().unwrap_or("").to_owned();
+    let named_after_exe = Path::new(&exe)
+        .file_stem()
+        .is_some_and(|stem| game["name"] == *stem.to_string_lossy());
+    if named_after_exe && game["customName"] != true {
+        if let Some(title) = crate::metadata::read(&dir.join("app0")).title {
+            if game["name"] != title.as_str() {
+                game["name"] = json!(title);
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+/// Fill in what older versions left out. Returns whether anything changed.
+pub fn refresh_details() -> Result<bool, String> {
+    let mut changed = false;
+    let mut all = games()?;
+    for game in &mut all {
+        if fill_details(game) {
+            // Applied to the current entry: it may have changed while this one was read.
+            update_game(game["id"].as_str().unwrap_or(""), |entry| {
+                fill_details(entry);
+            })?;
+            changed = true;
+        }
+    }
+    Ok(changed)
+}
+
 /// Reconcile the index with the disk and adopt installs it does not know about.
 pub fn scan() -> Result<Value, String> {
     let root = games_dir()?;
@@ -176,6 +220,7 @@ pub fn scan() -> Result<Value, String> {
                 "id": id, "name": meta.title.unwrap_or(stem), "titleId": meta.title_id,
                 "sourcePath": "", "installPath": dir, "exePath": exe, "sizeBytes": dir_size(&dir),
                 "cover": dir.join("cover.png").is_file().then_some("cover.png"),
+                "hero": crate::metadata::hero(&dir),
                 "status": "ready", "installedAt": chrono_millis() as u64,
             }));
             added += 1;
@@ -266,4 +311,33 @@ pub fn set_games_dir(target: &Path) -> Result<Value, String> {
     config["gamesDir"] = json!(target);
     atomic_json(&config_path, &config)?;
     Ok(json!({"ok": true, "moved": moved}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_entries_get_their_title_and_art() {
+        let dir = std::env::temp_dir().join(format!("novaps5-details-{}", chrono_millis()));
+        let sys = dir.join("app0/sce_sys");
+        fs::create_dir_all(&sys).unwrap();
+        fs::write(sys.join("pic0.png"), "png").unwrap();
+        fs::write(
+            sys.join("param.json"),
+            r#"{"localizedParameters":{"defaultLanguage":"en-US","en-US":{"titleName":"Real Name"}}}"#,
+        )
+        .unwrap();
+        let entry = |name: &str| json!({"name": name, "installPath": dir, "exePath": dir.join("PPSA1-app0.exe")});
+
+        let mut old = entry("PPSA1-app0");
+        assert!(fill_details(&mut old));
+        assert_eq!((&old["name"], &old["hero"]), (&json!("Real Name"), &json!("app0/sce_sys/pic0.png")));
+        assert!(!fill_details(&mut old));
+
+        let mut renamed = entry("My name for it");
+        fill_details(&mut renamed);
+        assert_eq!(renamed["name"], "My name for it");
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

@@ -46,8 +46,8 @@ export function RemoveDialog() {
           <DialogTitle className="pr-6 leading-snug">Remove {game.name}?</DialogTitle>
           <DialogDescription className="leading-relaxed">
             This deletes the installed game ({formatBytes(game.sizeBytes)}) and its{' '}
-            <strong className="font-semibold text-foreground">save data</strong>. It cannot be undone. Your original dump
-            is not touched.
+            <strong className="font-semibold text-foreground">save data</strong>. Your original dump and
+            your save backups are kept.
           </DialogDescription>
         </DialogHeader>
         {error && (

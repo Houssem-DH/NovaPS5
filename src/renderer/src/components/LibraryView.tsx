@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Play, RefreshCw, Search } from 'lucide-react'
+import { RefreshCw, SlidersHorizontal } from 'lucide-react'
 import type { Game } from '@shared/types'
 import { useLibrary } from '@/store/useLibrary'
 import { useStore } from '@/store/useStore'
 import { GameCard } from './GameCard'
 import { WishlistGameCard } from './WishlistGameCard'
+import { POSTER_GRID } from './PosterCard'
 import { EmptyState } from './EmptyState'
+import { menuAt } from './GameMenu'
+import { PlayButton } from './PlayButton'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Segmented, Select } from '@/components/ui/controls'
+import { collectionNames, matchesQuery, useNotInstalled } from '@/lib/collections'
 import { playTime, timeAgo } from '@/lib/format'
 import { cn, messageOf } from '@/lib/utils'
 
@@ -23,22 +26,10 @@ const ORDER: Record<Sort, (a: Game, b: Game) => number> = {
   size: (a, b) => b.sizeBytes - a.sizeBytes
 }
 
-const GRID = 'grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
-
-/** Loose title key so store entries and installs of the same game line up. */
-function normalizeName(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[™®©]/g, '')
-    .replace(/\b(ps4|ps5)\b/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-}
-
 export function LibraryView() {
-  const { games, loading, scan } = useLibrary()
-  const entries = useStore((state) => state.entries)
-  const [query, setQuery] = useState('')
+  const { games, loading, scan, query, setQuery } = useLibrary()
+  const wishlist = useNotInstalled()
+  const [collection, setCollection] = useState('all')
   const [filter, setFilter] = useState<Filter>('all')
   const [sort, setSort] = useState<Sort>('played')
   const [scanning, setScanning] = useState(false)
@@ -46,63 +37,41 @@ export function LibraryView() {
 
   useEffect(() => {
     // Keep the "not installed" shelf in sync if it changed elsewhere.
-    void useStore.getState().refreshLibrary().catch(() => {})
+    void useStore
+      .getState()
+      .refreshLibrary()
+      .catch(() => {})
   }, [])
 
-  // Games saved in the catalog library that are not on disk yet. An entry is
-  // hidden as soon as a matching install exists (by id, title id, or title).
-  const wishlist = useMemo(() => {
-    const installedIds = new Set(games.map((game) => game.id))
-    const installedTitleIds = new Set(
-      games.map((game) => game.titleId).filter((value): value is string => Boolean(value))
-    )
-    const installedNames = new Set(games.map((game) => normalizeName(game.name)))
-    const seen = new Set<string>()
+  const names = collectionNames(games)
+  // The last game may have left the collection being shown.
+  const shown = collection.startsWith('collection:') && !names.includes(collection.slice(11)) ? 'all' : collection
 
-    return entries.filter((entry) => {
-      if (entry.status === 'installed') return false
-      if (entry.installedGameId && installedIds.has(entry.installedGameId)) return false
-
-      const titleId = entry.game.titleId
-      if (titleId && installedTitleIds.has(titleId)) return false
-
-      const nameKey = normalizeName(entry.game.name)
-      if (nameKey && installedNames.has(nameKey)) return false
-
-      const key = titleId || nameKey || entry.game.id
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-  }, [entries, games])
-
-  const needle = query.trim().toLowerCase()
-
+  const visibleGames = useMemo(() => games.filter((game) => !game.hidden), [games])
   const installed = useMemo(
     () =>
       games
-        .filter(
-          (game) =>
-            game.name.toLowerCase().includes(needle) || (game.titleId ?? '').toLowerCase().includes(needle)
-        )
+        .filter((game) => matchesQuery(query, game.name, game.titleId))
+        .filter((game) => {
+          if (shown === 'hidden') return game.hidden
+          if (game.hidden) return false
+          if (shown === 'favourites') return game.favorite
+          return shown === 'all' || game.collections?.includes(shown.slice(11))
+        })
         .sort(ORDER[sort]),
-    [games, needle, sort]
+    [games, query, shown, sort]
   )
-
   const recent = useMemo(
-    () => games.filter((game) => game.lastPlayedAt && game.status === 'ready').sort(ORDER.played)[0],
-    [games]
+    () =>
+      visibleGames
+        .filter((game) => game.status === 'ready')
+        .sort(ORDER.played)
+        .slice(0, 8),
+    [visibleGames]
   )
-
-  const pending = useMemo(() => {
-    if (!needle) return wishlist
-    return wishlist.filter(
-      (entry) =>
-        entry.game.name.toLowerCase().includes(needle) ||
-        (entry.game.titleId ?? '').toLowerCase().includes(needle) ||
-        (entry.game.publisher ?? '').toLowerCase().includes(needle)
-    )
-  }, [wishlist, needle])
+  // Collections only hold installed games.
+  const pending =
+    shown === 'all' ? wishlist.filter(({ game }) => matchesQuery(query, game.name, game.titleId, game.publisher)) : []
 
   const showInstalled = filter !== 'wishlist' ? installed : []
   const showPending = filter !== 'installed' ? pending : []
@@ -117,9 +86,7 @@ export function LibraryView() {
       if (summary.added > 0) parts.push(`${summary.added} new`)
       if (summary.repaired > 0) parts.push(`${summary.repaired} restored`)
       if (summary.missing > 0) parts.push(`${summary.missing} with missing files`)
-      setScanMsg(
-        parts.length > 0 ? `Scan finished: ${parts.join(', ')}.` : 'Scan finished. Nothing has changed.'
-      )
+      setScanMsg(parts.length > 0 ? `Scan finished: ${parts.join(', ')}.` : 'Scan finished. Nothing has changed.')
     } catch (error) {
       setScanMsg(messageOf(error))
     }
@@ -128,11 +95,17 @@ export function LibraryView() {
 
   const header = (
     <Header
-      installedCount={games.length}
+      installedCount={visibleGames.length}
       wishlistCount={wishlist.length}
       loading={loading}
-      query={query}
-      onQuery={setQuery}
+      collection={shown}
+      collections={[
+        { value: 'all', label: 'All collections' },
+        { value: 'favourites', label: 'Favourites' },
+        ...names.map((name) => ({ value: `collection:${name}`, label: name })),
+        ...(games.some((game) => game.hidden) ? [{ value: 'hidden', label: 'Hidden games' }] : [])
+      ]}
+      onCollection={setCollection}
       onScan={runScan}
       scanning={scanning}
       scanMsg={scanMsg}
@@ -145,11 +118,11 @@ export function LibraryView() {
 
   if (loading) {
     return (
-      <div>
+      <div className="page pt-10">
         {header}
-        <div className={GRID}>
+        <div className={POSTER_GRID}>
           {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="aspect-[3/4] rounded-2xl" />
+            <Skeleton key={i} className="aspect-[3/4] rounded-xl" />
           ))}
         </div>
       </div>
@@ -158,8 +131,7 @@ export function LibraryView() {
 
   if (games.length === 0 && wishlist.length === 0) {
     return (
-      <div>
-        {header}
+      <div className="page pt-10">
         <EmptyState />
       </div>
     )
@@ -167,68 +139,122 @@ export function LibraryView() {
 
   return (
     <div>
-      {recent && !needle && filter !== 'wishlist' && <ContinuePlaying game={recent} />}
-      {header}
+      {recent.length > 0 && <Stage games={recent} />}
+      <div className="page pt-10">
+        {header}
 
-      {visible === 0 ? (
-        <div className="panel flex flex-col items-center gap-3 py-16 text-center">
-          <p className="text-sm text-muted-foreground">
-            {needle
-              ? `No games match “${query}”.`
-              : filter === 'installed'
-                ? 'Nothing installed yet — games you save from the catalog will show here as not installed.'
-                : 'Every game in your library is installed.'}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setQuery('')
-              setFilter('all')
-            }}
-          >
-            Show all games
-          </Button>
-        </div>
-      ) : (
-        <div className={GRID}>
-          {showInstalled.map((game) => (
-            <GameCard key={game.id} game={game} />
-          ))}
-          {showPending.map((entry, index) => (
-            <WishlistGameCard key={entry.game.id} entry={entry} index={showInstalled.length + index} />
-          ))}
-        </div>
-      )}
+        {visible === 0 ? (
+          <div className="panel flex flex-col items-center gap-3 py-16 text-center">
+            <p className="text-sm text-muted-foreground">
+              {query.trim()
+                ? `No games match “${query}”.`
+                : shown === 'favourites'
+                  ? 'No favourites yet. Right-click a game to add it.'
+                  : filter === 'installed'
+                    ? 'Nothing installed yet — games you save from the catalog will show here as not installed.'
+                    : 'Every game in your library is installed.'}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setQuery('')
+                setFilter('all')
+                setCollection('all')
+              }}
+            >
+              Show all games
+            </Button>
+          </div>
+        ) : (
+          <div className={POSTER_GRID}>
+            {showInstalled.map((game) => (
+              <GameCard key={game.id} game={game} />
+            ))}
+            {showPending.map((entry) => (
+              <WishlistGameCard key={entry.game.id} entry={entry} />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
-/** The game played last, one click away. */
-function ContinuePlaying({ game }: { game: Game }) {
-  const { launch, select } = useLibrary()
+/** The games played last. The one picked in the row fills the stage, one click from starting. */
+function Stage({ games }: { games: Game[] }) {
+  const { select } = useLibrary()
+  const [pickedId, setPickedId] = useState<string | null>(null)
+  const game = games.find((one) => one.id === pickedId) ?? games[0]
   const art = window.api.artUrl(game, game.hero ?? game.cover)
+
   return (
-    <section className="relative mb-9 overflow-hidden rounded-3xl border border-border/60 bg-card">
-      {art && (
-        <img src={art} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover object-[50%_25%]" />
-      )}
-      <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/55 to-transparent" />
-      <div className="relative flex min-h-64 max-w-xl flex-col justify-end p-8">
-        <p className="text-sm text-white/75">{game.running ? 'Playing now' : 'Continue playing'}</p>
-        <h2 className="mt-1 break-words text-3xl font-semibold tracking-tight text-white">{game.name}</h2>
-        <p className="mt-2 text-sm text-white/75">
-          {timeAgo(game.lastPlayedAt)}
-          {game.playTimeSeconds ? ` · ${playTime(game.playTimeSeconds)} played` : ''}
+    <section aria-label="Recently played" className="relative">
+      <div className="absolute inset-0 overflow-hidden">
+        {art ? (
+          <img
+            key={art}
+            src={art}
+            alt=""
+            draggable={false}
+            className="h-full w-full object-cover object-[50%_25%] duration-500 animate-in fade-in-0"
+          />
+        ) : (
+          <div className="cover-fallback h-full w-full" />
+        )}
+        <div className="art-fade absolute inset-0" />
+      </div>
+
+      <div className="page relative flex min-h-[min(64vh,600px)] flex-col justify-end pb-2 pt-24">
+        <h1 className="max-w-3xl text-balance break-words text-5xl font-bold leading-[1.08] tracking-tight text-white">
+          {game.name}
+        </h1>
+        <p className="mt-3 text-sm text-white/80">
+          {game.running
+            ? 'Playing now'
+            : game.lastPlayedAt
+              ? `Last played ${timeAgo(game.lastPlayedAt).toLowerCase()}${
+                  game.playTimeSeconds ? `, ${playTime(game.playTimeSeconds).toLowerCase()} in total` : ''
+                }`
+              : 'Ready to play'}
         </p>
-        <div className="mt-5 flex gap-2.5">
-          <Button size="lg" variant="play" disabled={game.running} onClick={() => void launch(game.id)}>
-            <Play fill="currentColor" /> {game.running ? 'Running' : 'Play'}
-          </Button>
+        <div className="mt-6 flex gap-3">
+          <PlayButton game={game} />
           <Button size="lg" variant="secondary" onClick={() => select(game.id)}>
-            Details
+            <SlidersHorizontal /> Game page
           </Button>
         </div>
+
+        {games.length > 1 && (
+          <div className="no-scrollbar -mx-2 mt-10 flex gap-3 overflow-x-auto p-2">
+            {games.map((one) => {
+              const cover = window.api.artUrl(one, one.cover)
+              const picked = one.id === game.id
+              return (
+                <button
+                  key={one.id}
+                  aria-label={`Show ${one.name}`}
+                  aria-pressed={picked}
+                  title={one.name}
+                  onClick={() => setPickedId(one.id)}
+                  onContextMenu={menuAt(one.id)}
+                  className={cn(
+                    'h-24 w-24 shrink-0 overflow-hidden rounded-xl transition',
+                    picked ? 'ring-[3px] ring-primary' : 'opacity-60 ring-1 ring-white/15 hover:opacity-100'
+                  )}
+                >
+                  {cover ? (
+                    <img src={cover} alt="" draggable={false} className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="cover-fallback flex h-full w-full items-center justify-center p-2 text-xs font-semibold">
+                      <span className="line-clamp-3">{one.name}</span>
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </div>
     </section>
   )
@@ -238,8 +264,9 @@ function Header({
   installedCount,
   wishlistCount,
   loading,
-  query,
-  onQuery,
+  collection,
+  collections,
+  onCollection,
   onScan,
   scanning,
   scanMsg,
@@ -251,8 +278,9 @@ function Header({
   installedCount: number
   wishlistCount: number
   loading: boolean
-  query: string
-  onQuery: (value: string) => void
+  collection: string
+  collections: { value: string; label: string }[]
+  onCollection: (value: string) => void
   onScan: () => void
   scanning: boolean
   scanMsg: string | null
@@ -265,31 +293,22 @@ function Header({
     <header className="mb-7">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
+          <h2 className="text-2xl font-bold tracking-tight">All games</h2>
           <p className="text-sm text-muted-foreground">
             {loading
               ? 'Loading your games…'
-              : `${installedCount} installed${
-                  wishlistCount > 0 ? ` · ${wishlistCount} not installed` : ''
-                }`}
+              : `${installedCount} installed${wishlistCount > 0 ? ` · ${wishlistCount} not installed` : ''}`}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="relative w-60">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(e) => onQuery(e.target.value)}
-              aria-label="Search your games"
-              placeholder="Search your games"
-              className="pl-9"
-            />
-          </div>
-          <Button variant="outline" onClick={onScan} disabled={scanning} title="Look for games added or removed outside the app">
-            <RefreshCw className={cn('h-4 w-4', scanning && 'animate-spin')} />
-            {scanning ? 'Scanning…' : 'Scan'}
-          </Button>
-        </div>
+        <Button
+          variant="outline"
+          onClick={onScan}
+          disabled={scanning}
+          title="Look for games added or removed outside the app"
+        >
+          <RefreshCw className={cn('h-4 w-4', scanning && 'animate-spin')} />
+          {scanning ? 'Scanning…' : 'Scan'}
+        </Button>
       </div>
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
@@ -303,17 +322,20 @@ function Header({
           ]}
           onChange={onFilter}
         />
-        <Select
-          label="Sort by"
-          value={sort}
-          options={[
-            { value: 'played', label: 'Recently played' },
-            { value: 'installed', label: 'Recently installed' },
-            { value: 'name', label: 'Name' },
-            { value: 'size', label: 'Size' }
-          ]}
-          onChange={onSort}
-        />
+        <div className="flex flex-wrap gap-2">
+          <Select label="Collection" value={collection} options={collections} onChange={onCollection} />
+          <Select
+            label="Sort by"
+            value={sort}
+            options={[
+              { value: 'played', label: 'Recently played' },
+              { value: 'installed', label: 'Recently installed' },
+              { value: 'name', label: 'Name' },
+              { value: 'size', label: 'Size' }
+            ]}
+            onChange={onSort}
+          />
+        </div>
       </div>
 
       {scanMsg && (

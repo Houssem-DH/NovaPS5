@@ -1,6 +1,6 @@
 //! Facts about the PC: displays, graphics cards, disk space, and quiet child processes.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{ffi::OsStr, path::Path, process::Command};
 
 /// A child process that does not flash a console window over the app.
@@ -27,6 +27,11 @@ mod native {
             ENUM_CURRENT_SETTINGS,
         },
         Storage::FileSystem::GetDiskFreeSpaceExW,
+        Foundation::{HWND, LPARAM},
+        System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE,
+        },
     };
 
     fn wide(text: &OsStr) -> Vec<u16> {
@@ -101,6 +106,45 @@ mod native {
         };
         (ok != 0).then_some(free)
     }
+
+    pub fn memory() -> Option<u64> {
+        // SAFETY: the struct is plain data and its size field is set as the API requires.
+        unsafe {
+            let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+            status.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+            (GlobalMemoryStatusEx(&mut status) != 0).then_some(status.ullTotalPhys)
+        }
+    }
+
+    struct Search {
+        process: u32,
+        found: bool,
+    }
+
+    /// `EnumWindows` callback; `search` points at a `Search`. Returns 1 to go on.
+    unsafe extern "system" fn close_if_owned(window: HWND, search: LPARAM) -> i32 {
+        // SAFETY: `close_windows` passes a `Search` that outlives the enumeration, and nothing
+        // else refers to it meanwhile. The window calls accept any handle.
+        unsafe {
+            let search = &mut *(search as *mut Search);
+            let mut owner = 0;
+            GetWindowThreadProcessId(window, &mut owner);
+            if owner == search.process && IsWindowVisible(window) != 0 {
+                search.found |= PostMessageW(window, WM_CLOSE, 0, 0) != 0;
+            }
+        }
+        1
+    }
+
+    pub fn close_windows(process: u32) -> bool {
+        let mut search = Search {
+            process,
+            found: false,
+        };
+        // SAFETY: the callback matches the expected signature and `search` outlives the call.
+        unsafe { EnumWindows(Some(close_if_owned), &raw mut search as LPARAM) };
+        search.found
+    }
 }
 
 #[cfg(not(windows))]
@@ -117,6 +161,17 @@ mod native {
     pub fn free_space(_dir: &Path) -> Option<u64> {
         None
     }
+    pub fn memory() -> Option<u64> {
+        None
+    }
+    pub fn close_windows(_process: u32) -> bool {
+        false
+    }
+}
+
+/// Ask every visible window of a process to close, as its close button would. False when it has none.
+pub fn close_windows(process: u32) -> bool {
+    native::close_windows(process)
 }
 
 pub fn displays() -> Vec<Value> {
@@ -129,4 +184,50 @@ pub fn gpus() -> Vec<String> {
 
 pub fn free_space(dir: &Path) -> Option<u64> {
     native::free_space(dir)
+}
+
+/// Processor name, and the PS5 instructions it lacks. Converted games run natively and AnyPS5
+/// refuses to start one on a processor without all of them.
+#[cfg(target_arch = "x86_64")]
+fn processor() -> (String, Vec<&'static str>) {
+    use std::arch::x86_64::__cpuid;
+    let mut name = Vec::new();
+    if __cpuid(0x8000_0000).eax >= 0x8000_0004 {
+        for leaf in 0x8000_0002..=0x8000_0004u32 {
+            let part = __cpuid(leaf);
+            for register in [part.eax, part.ebx, part.ecx, part.edx] {
+                name.extend(register.to_le_bytes());
+            }
+        }
+    }
+    let name = String::from_utf8_lossy(&name).replace('\0', "");
+    let missing = [
+        ("AVX2", is_x86_feature_detected!("avx2")),
+        ("FMA", is_x86_feature_detected!("fma")),
+        ("F16C", is_x86_feature_detected!("f16c")),
+        ("BMI1", is_x86_feature_detected!("bmi1")),
+        ("BMI2", is_x86_feature_detected!("bmi2")),
+        ("LZCNT", is_x86_feature_detected!("lzcnt")),
+        ("MOVBE", is_x86_feature_detected!("movbe")),
+    ]
+    .into_iter()
+    .filter_map(|(feature, present)| (!present).then_some(feature))
+    .collect();
+    (name.trim().to_owned(), missing)
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn processor() -> (String, Vec<&'static str>) {
+    (String::new(), vec!["x86-64"])
+}
+
+/// What decides whether converted games can run on this PC.
+pub fn specs(games_dir: &Path) -> Value {
+    let (cpu, missing) = processor();
+    // The folder is only created by the first install; its drive is what matters.
+    let free = games_dir.ancestors().find(|dir| dir.is_dir()).and_then(free_space);
+    json!({
+        "cpu": cpu, "cpuMissing": missing, "gpus": gpus(),
+        "memoryBytes": native::memory(), "freeBytes": free,
+    })
 }

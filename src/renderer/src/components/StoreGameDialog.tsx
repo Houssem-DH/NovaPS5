@@ -12,7 +12,6 @@ import {
   SlidersHorizontal,
   Trash2
 } from 'lucide-react'
-import type { StoreGame } from '@shared/types'
 import {
   Dialog,
   DialogContent,
@@ -118,7 +117,7 @@ export function StoreGameDialog() {
   return (
     <Dialog open onOpenChange={(open) => !open && openGame(null)}>
       <DialogContent className="max-h-[92vh] max-w-2xl gap-0 overflow-y-auto p-0 [&>button]:rounded-full [&>button]:bg-black/55 [&>button]:p-1.5 [&>button]:text-white [&>button]:opacity-90 [&>button]:backdrop-blur-sm">
-        <div className="relative h-44 w-full shrink-0 overflow-hidden">
+        <div className="relative h-60 w-full shrink-0 overflow-hidden">
           {hero ? (
             <img src={hero} alt="" className="absolute inset-0 h-full w-full object-cover" />
           ) : (
@@ -139,7 +138,7 @@ export function StoreGameDialog() {
               <DialogTitle className="truncate text-2xl">{game.name}</DialogTitle>
               <DialogDescription className="truncate">
                 {game.publisher ?? 'PS5'}
-                {releaseYear ? ` · ${releaseYear}` : ''}
+                {releaseYear ? `, ${releaseYear}` : ''}
               </DialogDescription>
             </DialogHeader>
           </div>
@@ -160,59 +159,58 @@ export function StoreGameDialog() {
               </Badge>
             ) : entry ? (
               <Badge>
-                <Check className="mr-1 h-3 w-3" /> In library
+                <Check className="mr-1 h-3 w-3" /> Saved
               </Badge>
             ) : null}
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2.5">
             {installedGame ? (
               <>
                 <Button
+                  size="lg"
+                  variant="play"
                   onClick={() => void useLibrary.getState().launch(installedGame.id)}
                   disabled={installedGame.status === 'error' || installedGame.running}
                   title={installedGame.status === 'error' ? installedGame.error : undefined}
                 >
-                  <Play /> {installedGame.running ? 'Running' : 'Play'}
+                  <Play fill="currentColor" /> {installedGame.running ? 'Running' : 'Play'}
                 </Button>
                 <Button
-                  variant="outline"
+                  size="lg"
+                  variant="secondary"
                   onClick={() => {
                     openGame(null)
                     useLibrary.getState().setView('library')
                     useLibrary.getState().select(installedGame.id)
                   }}
                 >
-                  <SlidersHorizontal /> Game settings
+                  <SlidersHorizontal /> Game page
                 </Button>
               </>
             ) : null}
-
             {entry ? (
-              <Button variant="outline" onClick={() => run(() => removeFromLibrary(game.id))}>
-                <Trash2 /> Remove from library
+              <Button
+                size="lg"
+                variant={installedGame ? 'ghost' : 'secondary'}
+                disabled={busy || running}
+                onClick={() => run(() => removeFromLibrary(game.id))}
+              >
+                <Trash2 /> Remove from saved
               </Button>
             ) : (
-              <Button onClick={() => run(() => addToLibrary(game))} disabled={busy}>
-                <Plus /> Add to library
+              <Button
+                size="lg"
+                variant={installedGame ? 'ghost' : 'play'}
+                onClick={() => run(() => addToLibrary(game))}
+                disabled={busy}
+              >
+                <Plus /> Save to library
               </Button>
             )}
-
-            <Button onClick={startDownload} disabled={busy || running || !canDownload}>
-              {running ? <Loader2 className="animate-spin" /> : <Download />}
-              Download &amp; install
-            </Button>
-
-            <Button variant="outline" onClick={pickArchive} disabled={busy || running}>
-              <FileArchive /> Archive…
-            </Button>
-            <Button variant="outline" onClick={pickFolder} disabled={busy || running}>
-              <FolderOpen /> Folder…
-            </Button>
-
             {game.storeUrl ? (
-              <Button variant="ghost" onClick={() => window.api.openExternal(game.storeUrl!)}>
-                <ExternalLink /> PS Store page
+              <Button size="lg" variant="ghost" onClick={() => window.api.openExternal(game.storeUrl!)}>
+                <ExternalLink /> PlayStation Store
               </Button>
             ) : null}
           </div>
@@ -233,7 +231,7 @@ export function StoreGameDialog() {
               </div>
               <Progress value={progress.percent} />
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {progress.status === 'error'
                     ? progress.error
                     : progress.receivedBytes
@@ -255,35 +253,42 @@ export function StoreGameDialog() {
             </div>
           ) : null}
 
-          <div className="rounded-xl border border-border/60 bg-secondary/20 p-4">
-            <p className="text-xs font-semibold text-foreground/90">Have your own copy?</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Point at a download URL you host — an archive of a dump you already own — or install
-              from a folder/archive on this PC. NovaPS5 never downloads game content from Sony or
-              third-party game sources.
+          <section className="rounded-xl bg-secondary/50 p-5">
+            <h3 className="text-sm font-semibold">
+              {installedGame ? 'Install again from your copy' : 'Install from your copy'}
+            </h3>
+            <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+              Use a dump of a game you own, from this PC or from a server you run.
             </p>
-            <div className="mt-3 flex gap-2">
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <Button variant="outline" onClick={pickFolder} disabled={busy || running}>
+                <FolderOpen /> Choose folder
+              </Button>
+              <Button variant="outline" onClick={pickArchive} disabled={busy || running}>
+                <FileArchive /> Choose archive
+              </Button>
+            </div>
+            <div className="mt-2.5 flex gap-2.5">
               <Input
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
+                aria-label="Link to your archive"
                 placeholder="https://my-server/games/my-dump.zip"
                 spellCheck={false}
               />
-              <Button variant="outline" onClick={saveUrl} disabled={busy || url === (downloadUrl ?? '')}>
-                Save
+              <Button variant="ghost" onClick={saveUrl} disabled={busy || url === (downloadUrl ?? '')}>
+                Save link
+              </Button>
+              <Button onClick={startDownload} disabled={busy || running || !canDownload}>
+                {running ? <Loader2 className="animate-spin" /> : <Download />} Download and install
               </Button>
             </div>
-            {downloadUrl ? (
-              <p className="mt-2 truncate text-[11px] text-muted-foreground" title={downloadUrl}>
-                Source: {downloadUrl}
-              </p>
-            ) : null}
-          </div>
+          </section>
 
           {game.source === 'psn' ? (
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Metadata comes from the public PlayStation Store catalog. To install, add a dump you
-              own or a download URL you host. The game is yours to supply.
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Names and pictures come from the public PlayStation Store. NovaPS5 never downloads games from Sony or
+              from third-party sites.
             </p>
           ) : null}
         </div>

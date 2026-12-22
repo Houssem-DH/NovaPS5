@@ -23,11 +23,11 @@ export function EmptyState() {
           alt="NovaPS5"
           draggable={false}
           onError={() => setLogoOk(false)}
-          className="brand-glow mb-4 h-auto w-52 select-none"
+          className="mb-4 h-auto w-52 select-none"
         />
       ) : (
-        <div className="gradient-play mb-6 flex h-20 w-20 items-center justify-center rounded-2xl shadow-2xl shadow-primary/25">
-          <Gamepad2 className="h-10 w-10 text-white" />
+        <div className="mb-6 flex h-20 w-20 items-center justify-center rounded-2xl bg-primary">
+          <Gamepad2 className="h-10 w-10 text-primary-foreground" />
         </div>
       )}
 
